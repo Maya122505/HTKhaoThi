@@ -1,0 +1,62 @@
+/* Shared portal layout. Wide tables keep their own horizontal scroll area. */
+.portal-menu-toggle {display:none}
+body > main, .view-section, .view-section :is(.flex,.grid) > * {min-width:0}
+#profile-modal, [id$="gn-detail-nhan"] {overflow-wrap:anywhere}
+[id$="gn-detail-nhan"].fixed {z-index:90;padding:1rem}
+@media (max-width: 1000px) {
+    .portal-menu-toggle {
+        display:block; text-align:left; color:white; background:#9e1c22;
+        font-size:.9rem; font-weight:700; padding:.8rem 1rem;
+    }
+    body > nav.menu-closed {display:none}
+    body > nav:has(.nav-btn) {padding:0;flex-direction:column;align-items:stretch}
+    body > nav :is(.nav-btn,a) {text-align:left; width:100%;padding:.7rem 1rem}
+    body > nav .dropdown-menu {position:static;width:100%;min-width:0}
+    body > nav .dropdown-menu button {width:100%}
+    .view-section .flex:has(> [class~="w-1/3"], > [class~="w-2/3"]) {flex-direction:column}
+    .view-section :is([class~="w-1/3"],[class~="w-2/3"]) {width:100%}
+    .view-section .grid.grid-cols-12 {grid-template-columns:1fr}
+    .view-section .grid.grid-cols-12 > * {grid-column:auto}
+    .view-section .grid.grid-cols-5 {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:760px) {
+    body > header[class],body > main[class] {padding:1rem}
+    body > header {flex-wrap:wrap;gap:.8rem}
+    body > header > div:first-child {gap:.7rem}
+    body > header img {max-width:64px;height:auto}
+    body > header h2:first-child {font-size:.94rem;line-height:1.2}
+    body > header h2 + h2[class] {text-wrap:balance;font-size:.74rem;line-height:1.3;margin-top:.25rem}
+    body > header > div:nth-child(2),body > header > div:nth-child(2) > div {width:100%;max-width:100%}
+    body > main h2.text-4xl {font-size:1.55rem;line-height:1.2}
+    body > main :is(h2,h3).text-2xl {font-size:1.23rem;line-height:1.35}
+    body > main :is(input,select,textarea) {max-width:100%;min-width:0}
+    main .grid:is(.grid-cols-3,.grid-cols-4),[id$="gn-detail-nhan"] .grid.grid-cols-2 {grid-template-columns:1fr}
+    .view-section .flex:is(.justify-between,.gap-4,.gap-3,.gap-6):not(td *),
+    .view-section .flex:has(>select,>input:not([type=checkbox])) {flex-wrap:wrap;row-gap:.6rem}
+    .view-section .flex > :is(select,input:not([type=checkbox],[type=radio])).flex-1 {flex-basis:100%}
+    .view-section :is(.p-6,.p-5),[id$="gn-detail-nhan"] .p-6 {padding:.9rem}
+    .view-section .sticky:not(thead) {position:static}
+    .view-section :is(div,section):has(>table) {overflow-x:auto}
+    .view-section :is(td,th) {padding-inline:.65rem}
+    .view-section table td[colspan] {white-space:normal;overflow-wrap:anywhere}
+    [id$="gn-detail-actions-footer"] {flex-wrap:wrap;gap:.5rem}
+    [id$="gn-detail-actions-footer"] button {width:100%;justify-content:center}
+    #vnuk-notices {right:1rem;bottom:1rem}
+    #view-diem-danh .flex:has(> #attendance-exam) {display:grid;grid-template-columns:1fr 1fr}
+    #attendance-exam {grid-column:1/-1;width:100%}
+    #view-cau-hinh > .flex:first-child > div {width:100%}
+    #view-phuc-khao .flex:has(> [class~="w-[38%]"]) {flex-direction:column;flex-wrap:nowrap}
+    #view-phuc-khao :is([class~="w-[38%]"],[class~="w-[62%]"]) {width:100%;max-height:none}
+    #pk-list-div {max-height:55vh}
+    #tui-subview-list .flex:has(#filter-tui-id) > :is(div,select) {flex-basis:100%;width:100%}
+    #tui-subview-list td span, #view-phan-cong td span {display:inline-block;white-space:nowrap}
+    #view-cau-hinh .grid.grid-cols-2 {grid-template-columns:1fr}
+    #view-diem-danh button, #view-tra-cuu-tui button {min-height:40px}
+    .view-section table:has(thead th:nth-child(6)) {min-width:38rem}
+    .view-section table:has(> tbody > tr:only-child > td[colspan]:only-child) {min-width:0;width:100%}
+    .view-section table:has(> tbody > tr:only-child > td[colspan]:only-child) > thead {display:none}
+    .view-section .flex:has(> table) {min-width:0}
+    .view-section h2 svg {flex-shrink:0}
+    .view-section :is(select,input,textarea) {font-size:16px}
+    [id$="gn-detail-nhan"] > div {max-height:92dvh}
+}

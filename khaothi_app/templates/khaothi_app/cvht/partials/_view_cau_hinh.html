@@ -1,0 +1,192 @@
+<!-- VIEW: Cấu hình -->
+<div id="view-cau-hinh" class="view-section hidden-view animate-fade-in h-full flex flex-col font-sans">
+    <div class="flex justify-between items-center border-b pb-4 mb-6">
+        <div>
+            <h2 class="text-xl font-bold text-blue-900 flex items-center gap-2">
+                <i data-lucide="settings-2"></i> Quản lý Cấu hình Hệ thống
+            </h2>
+            <p class="text-xs text-gray-500 mt-1">Thiết lập các mốc thời gian, giới hạn và quy định vận hành khảo thí VNUK.</p>
+        </div>
+
+        <!-- Config Selector Dropdown from Use Case diagram -->
+        <div class="flex items-center gap-2 text-xs">
+            <label class="font-bold text-gray-700">Loại Cấu hình:</label>
+            <select id="config-type-selector" onchange="switchConfigType(this.value)" class="bg-gray-100 border border-gray-300 text-gray-800 font-bold text-xs p-2 rounded outline-none shadow-sm cursor-pointer focus:border-[#9e1c22] bg-white">
+                <option value="nhap_diem_hp">1. Cấu hình thời gian nhập & công bố điểm thi kết thúc học phần</option>
+                <option value="phuc_khao">2. Cấu hình thời gian phúc khảo</option>
+                <option value="nop_de">3. Cấu hình thời hạn nộp đề thi</option>
+                <option value="nhap_thanh_phan">4. Cấu hình thời gian nhập điểm thành phần</option>
+                <option value="trong_so">5. Cấu hình đánh giá theo học phần</option>
+                <option value="dieu_kien">6. Hạn chốt điều kiện dự thi</option>
+                <option value="quy_doi">7. Hạn chốt quy đổi điểm ngoại ngữ</option>
+                <option value="quy_che">8. Khóa tuyển sinh và quy chế áp dụng</option>
+                <option value="vang_thi">9. Hạn hồ sơ vắng thi và lịch nghỉ</option>
+            </select>
+        </div>
+    </div>
+    {% include 'khaothi_app/_shared/_eligibility.html' with admission_role='cvht' %}
+    <div id="config-area-nhap-diem-hp" class="config-sub-view max-w-3xl mx-auto w-full my-4">
+        <div class="w-full bg-white border p-8 rounded-lg shadow-sm flex flex-col gap-5 text-xs">
+            <h3 class="font-bold text-blue-950 text-sm pb-2 border-b flex items-center gap-1.5 border-l-4 border-l-red-700 pl-2">
+                <i data-lucide="calendar-days" class="text-red-700"></i> Thời gian nhập & công bố điểm
+            </h3>
+
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Năm học:</label>
+                    <select id="config-nd-namhoc" onchange="loadConfigNhapDiem()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Học kỳ:</label>
+                    <select id="config-nd-hocky" onchange="loadConfigNhapDiem()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Đợt thi:</label>
+                    <select id="config-nd-dotthi" onchange="loadConfigNhapDiem()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Thời gian bắt đầu nhập điểm:</label>
+                    <input type="datetime-local" id="config-nd-start" onchange="validateNhapDiemDates()" class="w-full p-2.5 border rounded outline-none" />
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Thời hạn khóa cổng nhập điểm:</label>
+                    <input type="datetime-local" id="config-nd-end" onchange="validateNhapDiemDates()" class="w-full p-2.5 border rounded outline-none" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-gray-700 mb-1">Thời gian tự động công bố điểm:</label>
+                <input type="datetime-local" id="config-nd-publish" onchange="validateNhapDiemDates()" class="w-full p-2.5 border rounded outline-none" />
+            </div>
+
+            <!-- Red Alert Box for Error -->
+            <div id="config-nd-error" class="hidden-view border border-red-200 bg-red-50 text-red-700 p-3 rounded font-bold flex items-center gap-1.5">
+                <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                <span>Thời hạn khóa cổng phải lớn hơn thời gian bắt đầu, thời gian công bố phải lớn hơn thời hạn khóa cổng!</span>
+            </div>
+
+            <div class="flex gap-3 mt-2">
+                <button onclick="saveConfigNhapDiem()" id="btn-save-nd" class="flex-1 bg-[#9e1c22] hover:bg-red-800 text-white font-bold py-2.5 rounded shadow flex items-center justify-center gap-1.5 font-sans cursor-pointer">
+                    <i data-lucide="save" class="w-4 h-4"></i> LƯU CẤU HÌNH
+                </button>
+                <button onclick="editConfigNhapDiem()" id="btn-edit-nd" class="hidden-view bg-amber-600 hover:bg-amber-700 text-white font-bold px-6 py-2.5 rounded shadow flex items-center justify-center gap-1.5 font-sans cursor-pointer">
+                    <i data-lucide="edit-3" class="w-4 h-4"></i> CHỈNH SỬA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sub-view: Phúc khảo -->
+    <div id="config-area-phuc-khao" class="config-sub-view hidden-view max-w-3xl mx-auto w-full my-4">
+        <div class="w-full bg-white border p-8 rounded-lg shadow-sm flex flex-col gap-5 text-xs">
+            <h3 class="font-bold text-blue-950 text-sm pb-2 border-b flex items-center gap-1.5 border-l-4 border-l-blue-700 pl-2">
+                <i data-lucide="shield-alert" class="text-blue-700"></i> Thiết lập thời gian phúc khảo
+            </h3>
+
+            <div class="grid grid-cols-3 gap-3">
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Năm học:</label>
+                    <select id="config-pk-namhoc" onchange="loadConfigPhucKhao()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Học kỳ:</label>
+                    <select id="config-pk-hocky" onchange="loadConfigPhucKhao()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Chọn Đợt thi:</label>
+                    <select id="config-pk-dotthi" onchange="loadConfigPhucKhao()" class="w-full p-2.5 border rounded outline-none bg-white font-semibold"></select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Thời gian mở cổng nhận đơn:</label>
+                    <input type="datetime-local" id="config-pk-start" onchange="validatePhucKhaoDates()" class="w-full p-2.5 border rounded outline-none" />
+                </div>
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Thời hạn khóa cổng nhận đơn:</label>
+                    <input type="datetime-local" id="config-pk-end" onchange="validatePhucKhaoDates()" class="w-full p-2.5 border rounded outline-none" />
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-gray-700 mb-1">Thời hạn hoàn thành chấm phúc khảo:</label>
+                <input type="datetime-local" id="config-pk-deadline" onchange="validatePhucKhaoDates()" class="w-full p-2.5 border rounded outline-none" />
+            </div>
+
+            <!-- Red Alert Box for Error -->
+            <div id="config-pk-error" class="hidden-view border border-red-200 bg-red-50 text-red-700 p-3 rounded font-bold flex items-center gap-1.5">
+                <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                <span>Thời gian kết thúc phải lớn hơn thời gian bắt đầu.</span>
+            </div>
+
+            <!-- Yellow Alert Box for Warning -->
+            <div id="config-pk-warning" class="hidden-view border border-yellow-200 bg-yellow-50 text-yellow-800 p-3 rounded font-bold flex items-center gap-1.5 animate-pulse">
+                <i data-lucide="alert-triangle" class="w-4 h-4 text-yellow-600"></i>
+                <span>Cảnh báo: Thời hạn chấm xử lý đang vượt quá 7 ngày làm việc!</span>
+            </div>
+
+            <div class="flex gap-3 mt-2">
+                <button onclick="saveConfigPhucKhao()" id="btn-save-pk" class="flex-1 bg-[#9e1c22] hover:bg-red-800 text-white font-bold py-2.5 rounded shadow flex items-center justify-center gap-1.5 font-sans cursor-pointer">
+                    <i data-lucide="save" class="w-4 h-4"></i> LƯU CẤU HÌNH
+                </button>
+                <button onclick="editConfigPhucKhao()" id="btn-edit-pk" class="hidden-view bg-amber-600 hover:bg-amber-700 text-white font-bold px-6 py-2.5 rounded shadow flex items-center justify-center gap-1.5 font-sans cursor-pointer">
+                    <i data-lucide="edit-3" class="w-4 h-4"></i> CHỈNH SỬA
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Other config sub-views -->
+    <form id="config-area-moc" class="config-sub-view hidden-view max-w-3xl mx-auto w-full my-4 bg-white border rounded-lg shadow-sm p-6 text-sm" onsubmit="event.preventDefault();saveMilestone(this)">
+        <h3 id="milestone-title" class="text-blue-900 font-bold mb-3"></h3>
+        <p class="text-gray-600 mb-4">Mốc kế hoạch theo đợt thi. Lưu mốc không tự động khóa thao tác.</p>
+        <label>Đợt thi<select id="milestone-period" required onchange="loadMilestone()" class="block w-full border rounded p-2 mb-4"></select></label>
+        <label>Thời hạn<input id="milestone-value" required type="datetime-local" class="block w-full border rounded p-2 mb-4"></label>
+        <button class="bg-red-800 text-white px-4 py-2 rounded disabled:opacity-50">Lưu thời hạn</button>
+    </form>
+
+    <div id="config-area-trong_so" class="config-sub-view hidden-view max-w-4xl mx-auto w-full my-4 bg-white border rounded-lg shadow-sm p-6 text-xs">
+        <h3 class="font-bold text-blue-950 text-sm pb-2 border-b mb-4">Cấu hình phương pháp đánh giá theo đề cương</h3>
+        <p class="text-gray-600 mb-4">Chỉ áp ràng buộc Điều 12 Thông tư 56/2026 khi chọn căn cứ tương ứng. Mỗi cột cấu hình thang điểm tối đa và độ chính xác; hệ thống quy đổi từng cột về thang 10 trước khi tính điểm học phần. Mã TT56 phổ biến được chuẩn hóa tự động.</p>
+        <div class="grid md:grid-cols-2 gap-3 mb-4">
+            <label class="font-semibold">Học phần<select id="assess-course" class="block w-full border rounded p-2 mt-1" onchange="loadAssessmentConfig()"><option value="">Chọn học phần</option></select></label>
+            <label class="font-semibold">Mã quy chế/căn cứ áp dụng<input id="assess-rule" onchange="loadAssessmentConfig()" class="block w-full border rounded p-2 mt-1" value="TT56/2026" placeholder="Ví dụ: TT56/2026 hoặc mã quy chế nội bộ"></label>
+            <label class="font-semibold">Hình thức xếp loại<select id="assess-grade-type" class="block w-full border rounded p-2 mt-1"><option value="">Chưa xác định</option><option value="TheoMuc">Theo mức A/B/C/D/F</option><option value="ChiDat">Chỉ yêu cầu đạt</option></select></label>
+            <label class="font-semibold">Loại học phần<select id="assess-is-thesis" class="block w-full border rounded p-2 mt-1"><option value="false">Học phần thông thường</option><option value="true">Đồ án/khóa luận tốt nghiệp</option></select></label>
+        </div>
+        <div class="overflow-auto"><table class="w-full text-left"><thead class="bg-gray-100"><tr><th class="p-2">Tên cột điểm</th><th class="p-2">Loại</th><th class="p-2">Trọng số (%)</th><th class="p-2">Điểm tối đa</th><th class="p-2">Số lẻ</th><th class="p-2">Từ xa</th><th class="p-2">Xóa</th></tr></thead><tbody id="assess-config-rows"></tbody></table></div>
+        <div class="flex gap-2 mt-4"><button onclick="addAssessmentConfigRow()" class="border px-3 py-2 rounded font-bold">THÊM CỘT ĐIỂM</button><button onclick="saveAssessmentConfig()" class="bg-[#9e1c22] text-white px-4 py-2 rounded font-bold">LƯU CẤU HÌNH</button></div>
+        <div id="assess-config-summary" class="mt-3 text-gray-600"></div>
+    </div>
+
+    <div id="config-area-quy-che" class="config-sub-view hidden-view max-w-5xl mx-auto w-full my-4 bg-white border rounded-lg shadow-sm p-6 text-xs">
+        <h3 class="font-bold text-blue-950 text-sm pb-2 border-b mb-2">Thông tin khóa và quy chế đã được công bố áp dụng</h3>
+        <p class="text-gray-600 mb-4">Điều 27 TT56 có quy định chuyển tiếp; nhập dữ liệu theo hồ sơ đào tạo đã xác nhận. Hệ thống không tự gán quy chế từ năm tuyển sinh. Để cấp cổng xem điểm, nhập username của tài khoản đã được quản trị tạo với vai trò Sinh viên.</p>
+        <div class="flex gap-2 mb-3"><input id="policy-search" class="border rounded p-2 flex-1" placeholder="Tìm mã sinh viên hoặc họ tên"><button onclick="loadStudentPolicies()" class="border px-3 rounded font-bold">TÌM</button><button onclick="saveStudentPolicies()" class="bg-[#9e1c22] text-white px-3 rounded font-bold">LƯU THÔNG TIN</button></div>
+        <div class="overflow-auto"><table class="w-full text-left"><thead class="bg-gray-100"><tr><th class="p-2">Mã SV</th><th class="p-2">Họ tên</th><th class="p-2">Khóa tuyển sinh</th><th class="p-2">Mã quy chế áp dụng</th></tr></thead><tbody id="student-policy-rows"><tr><td colspan="4" class="p-5 text-center text-gray-400">Tìm sinh viên để cập nhật thông tin.</td></tr></tbody></table></div>
+    </div>
+    <div id="config-area-vang-thi" class="config-sub-view hidden-view max-w-6xl mx-auto w-full my-4 bg-white border rounded-lg shadow-sm p-6 text-xs">
+        <h3 class="font-bold text-blue-950 text-sm pb-2 border-b mb-3">Chính sách và ngoại lệ hồ sơ vắng thi</h3>
+        <p class="text-gray-600 mb-4">Mốc mặc định áp dụng cho hồ sơ mới; thay đổi không tự sửa hạn của hồ sơ đã lập. Có thể điều chỉnh hạn riêng cho hồ sơ đang chờ xét, kèm lý do. Cấu hình này là chính sách vận hành nội bộ.</p>
+        <div class="grid md:grid-cols-3 gap-3 items-end mb-5">
+            <label>Số ngày lịch phải gửi trước kỳ thi<input id="absence-before-days" type="number" min="1" max="30" class="block w-full border rounded p-2 mt-1"></label>
+            <label>Số ngày làm việc sau ngày thi<input id="absence-after-days" type="number" min="1" max="30" class="block w-full border rounded p-2 mt-1"></label>
+            <button onclick="saveAbsencePolicy()" class="bg-[#9e1c22] text-white rounded px-4 py-2 font-bold">LƯU MỐC MẶC ĐỊNH</button>
+        </div>
+        <h4 class="font-bold text-blue-900 mb-2">Lịch nghỉ dùng để tính ngày làm việc</h4>
+        <div class="grid md:grid-cols-4 gap-2 items-end mb-3">
+            <label>Ngày nghỉ<input id="holiday-date" type="date" class="block w-full border rounded p-2 mt-1"></label>
+            <label>Tên ngày nghỉ<input id="holiday-name" class="block w-full border rounded p-2 mt-1"></label>
+            <label>URL căn cứ<input id="holiday-source" type="url" class="block w-full border rounded p-2 mt-1" placeholder="Thông báo chính thức"></label>
+            <button onclick="saveHoliday()" class="border border-blue-800 text-blue-900 rounded px-3 py-2 font-bold">THÊM / CẬP NHẬT</button>
+        </div>
+        <input id="holiday-edit-id" type="hidden">
+        <div class="overflow-auto mb-6"><table class="w-full text-left"><thead class="bg-gray-100"><tr><th class="p-2">Ngày</th><th class="p-2">Tên</th><th class="p-2">Căn cứ</th><th class="p-2">Thao tác</th></tr></thead><tbody id="absence-holiday-rows"></tbody></table></div>
+        <h4 class="font-bold text-blue-900 mb-2">Điều chỉnh hạn từng hồ sơ đang chờ xét</h4>
+        <p class="text-gray-600 mb-2">Chọn ngày mới để đặt ngoại lệ; để trống ngày để khôi phục hạn tự tính hiện hành. Mọi thao tác đều cần lý do và được ghi AuditLog.</p>
+        <div class="overflow-auto"><table class="w-full text-left"><thead class="bg-gray-100"><tr><th class="p-2">Hồ sơ / sinh viên</th><th class="p-2">Lịch thi</th><th class="p-2">Hạn hiện tại</th><th class="p-2">Hạn điều chỉnh</th><th class="p-2">Lý do</th><th class="p-2">Lưu</th></tr></thead><tbody id="absence-deadline-rows"></tbody></table></div>
+    </div></div>

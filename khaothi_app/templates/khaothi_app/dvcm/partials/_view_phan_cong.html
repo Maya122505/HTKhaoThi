@@ -1,0 +1,299 @@
+<!-- VIEW: Quản lý Phân công -->
+<div id="view-phan-cong" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+    <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-4">
+        <div>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2" id="phan-cong-title-text">
+                <i data-lucide="users" class="text-blue-600"></i> Quản lý Phân công Chấm thi
+            </h2>
+        </div>
+    </div>
+
+    <!-- Sub-view 1: Phân công Chấm thi kết thúc học phần (UC 8.1) -->
+    <div id="sub-pc-main" class="sub-pc-view flex flex-col gap-4 flex-1">
+        <!-- Filter Area -->
+        <div class="bg-white p-4 border border-gray-200 rounded-lg shadow-sm flex items-center justify-between gap-4 text-xs">
+            <div class="flex items-center gap-3 flex-1">
+                <div class="flex items-center gap-2 flex-1 max-w-sm">
+                    <label class="font-bold text-gray-700 whitespace-nowrap">Học phần:</label>
+                    <input type="text" id="filter-main-search" oninput="applyMainFilter()" placeholder="Nhập tên học phần..." class="w-full p-2 border border-gray-300 rounded outline-none focus:border-[#9e1c22]" />
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="font-bold text-gray-700 whitespace-nowrap">Trạng thái:</label>
+                    <select id="filter-main-status" onchange="applyMainFilter()" class="p-2 border border-gray-300 rounded outline-none bg-white font-semibold focus:border-[#9e1c22]">
+                        <option value="all">-- Tất cả --</option>
+                        <option value="chua_phan_cong">Chưa phân công</option>
+                        <option value="da_phan_cong">Đã phân công</option>
+                    </select>
+                </div>
+            </div>
+            <button onclick="applyMainFilter()" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold px-4 py-2 rounded shadow flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="search" class="w-4 h-4"></i> Tìm kiếm
+            </button>
+        </div>
+
+        <!-- 2-COLUMN SPLIT SCREEN GRID -->
+        <div class="grid grid-cols-12 gap-5 flex-1 items-start">
+            <!-- Left Column: Table List (7 Columns) -->
+            <div class="col-span-7 bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden flex flex-col">
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-gray-100 font-bold text-gray-700 border-b border-gray-200">
+                            <tr>
+                                <th class="px-3 py-3.5 text-center w-10">
+                                    <input type="checkbox" id="select-all-main-tui" onclick="toggleSelectAllMain(this)" class="w-4 h-4 text-[#9e1c22] rounded cursor-pointer" title="Chọn tất cả" />
+                                </th>
+                                <th class="px-4 py-3.5 text-center">Mã túi</th>
+                                <th class="px-4 py-3.5 text-left">Tên học phần</th>
+                                <th class="px-4 py-3.5 text-center">Số bài</th>
+                                <th class="px-4 py-3.5 text-center">Trạng thái</th>
+                                <th class="px-4 py-3.5 text-center">Cán bộ phụ trách</th>
+                            </tr>
+                        </thead>
+                        <tbody id="phan-cong-tbody" class="divide-y divide-gray-100 font-sans">
+                            <!-- Filled dynamically by JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination -->
+                <div class="p-3 bg-gray-50 border-t border-gray-200 flex justify-between items-center text-xs text-gray-600">
+                    <span id="phan-cong-total-info">Hiển thị 0 túi bài thi</span>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-main-prev-page" onclick="changePhanCongPage(-1)" class="px-3 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                            Trang trước
+                        </button>
+                        <span id="phan-cong-page-num" class="font-bold text-gray-800 px-2">Trang 1 / 1</span>
+                        <button id="btn-main-next-page" onclick="changePhanCongPage(1)" class="px-3 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                            Trang sau
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Sticky Assignment Panel (5 Columns) -->
+            <div class="col-span-5 bg-white border border-gray-200 rounded-xl shadow-sm p-5 flex flex-col gap-4 sticky top-4 font-sans">
+                <div class="border-b border-gray-200 pb-3 flex items-center justify-between">
+                    <h3 class="font-extrabold text-sm text-[#9e1c22] flex items-center gap-2">
+                        <i data-lucide="user-check" class="w-5 h-5 text-[#9e1c22]"></i>
+                        Khu vực Phân công
+                    </h3>
+                    <span id="panel-main-badge" class="bg-red-50 text-[#9e1c22] border border-red-200 px-2.5 py-0.5 rounded-full font-bold text-[11px]">
+                        Đã chọn 0 túi
+                    </span>
+                </div>
+
+                <!-- Empty State -->
+                <div id="panel-main-empty" class="p-8 text-center text-gray-500 text-xs flex flex-col items-center justify-center gap-2.5 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    <div class="w-10 h-10 rounded-full bg-red-50 text-[#9e1c22] flex items-center justify-center font-bold">
+                        <i data-lucide="check-square" class="w-5 h-5"></i>
+                    </div>
+                    <p class="font-semibold text-gray-700 leading-relaxed">
+                        Vui lòng tích chọn túi bài thi ở danh sách bên trái để thực hiện phân công
+                    </p>
+                </div>
+
+                <!-- Active State -->
+                <div id="panel-main-active" class="hidden-view flex flex-col gap-4">
+                    <div class="bg-red-50/60 border border-red-100 p-3 rounded-lg flex flex-col gap-2 text-xs">
+                        <div class="flex items-center justify-between text-red-950 font-bold">
+                            <span>Túi bài thi đã chọn:</span>
+                            <span id="panel-main-papers-count" class="text-[#9e1c22] font-extrabold">(0 bài thi)</span>
+                        </div>
+                        <div id="panel-main-chips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
+                            <!-- Chips -->
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-2">
+                        <p class="text-gray-600">Chọn hai cán bộ chấm khác nhau cho các túi đã chọn ở bước tiếp theo.</p>
+                    </div>
+
+                    <button onclick="triggerSaveFromPanelMain()" class="w-full bg-[#9e1c22] hover:bg-red-800 text-white font-bold py-3 rounded-lg shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer text-xs uppercase tracking-wide">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i> Phân công
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sub-view 2: Phân công Chấm Phúc khảo (UC 8.2) -->
+    <div id="sub-pc-pk" class="sub-pc-view hidden-view flex flex-col gap-4 flex-1">
+        <!-- Filter Area -->
+        <div class="bg-white p-4 border border-gray-200 rounded-lg shadow-sm flex items-center justify-between gap-4 text-xs">
+            <div class="flex items-center gap-3 flex-1">
+                <div class="flex items-center gap-2 flex-1 max-w-sm">
+                    <label class="font-bold text-gray-700 whitespace-nowrap">Học phần:</label>
+                    <input type="text" id="filter-pk-search" oninput="applyPkFilter()" placeholder="Nhập tên học phần phúc khảo..." class="w-full p-2 border border-gray-300 rounded outline-none bg-white focus:border-[#9e1c22]" />
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="font-bold text-gray-700 whitespace-nowrap">Trạng thái:</label>
+                    <select id="filter-pk-status" onchange="applyPkFilter()" class="p-2 border border-gray-300 rounded outline-none bg-white font-semibold focus:border-[#9e1c22]">
+                        <option value="all">-- Tất cả --</option>
+                        <option value="chua_phan_cong">Chưa phân công</option>
+                        <option value="da_phan_cong">Đã phân công</option>
+                    </select>
+                </div>
+            </div>
+            <button onclick="applyPkFilter()" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold px-4 py-2 rounded shadow flex items-center gap-1.5 cursor-pointer">
+                <i data-lucide="search" class="w-4 h-4"></i> Tìm kiếm
+            </button>
+        </div>
+
+        <!-- 2-COLUMN SPLIT SCREEN GRID (PK) -->
+        <div class="grid grid-cols-12 gap-5 flex-1 items-start">
+            <!-- Left Column: Table List (7 Columns) -->
+            <div class="col-span-7 bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden flex flex-col">
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-gray-100 font-bold text-gray-700 border-b border-gray-200">
+                            <tr>
+                                <th class="px-3 py-3.5 text-center w-10">
+                                    <input type="checkbox" id="select-all-pk-tui" onclick="toggleSelectAllPk(this)" class="w-4 h-4 text-[#9e1c22] rounded cursor-pointer" title="Chọn tất cả" />
+                                </th>
+                                <th class="px-4 py-3.5 text-center">Mã phách mới</th>
+                                <th class="px-4 py-3.5 text-left">Tên học phần</th>
+                                <th class="px-4 py-3.5 text-center">Trạng thái</th>
+                                <th class="px-4 py-3.5 text-center">Cán bộ phụ trách</th>
+                            </tr>
+                        </thead>
+                        <tbody id="phan-cong-pk-tbody" class="divide-y divide-gray-100 font-sans">
+                            <!-- Filled dynamically by JS -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Pagination -->
+                <div class="p-3 bg-gray-50 border-t border-gray-200 flex justify-between items-center text-xs text-gray-600">
+                    <span id="phan-cong-pk-total-info">Hiển thị 0 bài thi phúc khảo</span>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-pk-prev-page" onclick="changePhanCongPkPage(-1)" class="px-3 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                            Trang trước
+                        </button>
+                        <span id="phan-cong-pk-page-num" class="font-bold text-gray-800 px-2">Trang 1 / 1</span>
+                        <button id="btn-pk-next-page" onclick="changePhanCongPkPage(1)" class="px-3 py-1.5 border border-gray-300 rounded-lg bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                            Trang sau
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Sticky Assignment Panel PK (5 Columns) -->
+            <div class="col-span-5 bg-white border border-gray-200 rounded-xl shadow-sm p-5 flex flex-col gap-4 sticky top-4 font-sans">
+                <div class="border-b border-gray-200 pb-3 flex items-center justify-between">
+                    <h3 class="font-extrabold text-sm text-[#9e1c22] flex items-center gap-2">
+                        <i data-lucide="shield-alert" class="w-5 h-5 text-[#9e1c22]"></i>
+                        Phân công Chấm Phúc khảo
+                    </h3>
+                    <span id="panel-pk-badge" class="bg-red-50 text-[#9e1c22] border border-red-200 px-2.5 py-0.5 rounded-full font-bold text-[11px]">
+                        Đã chọn 0 bài
+                    </span>
+                </div>
+
+                <!-- Empty State PK -->
+                <div id="panel-pk-empty" class="p-8 text-center text-gray-500 text-xs flex flex-col items-center justify-center gap-2.5 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                    <div class="w-10 h-10 rounded-full bg-red-50 text-[#9e1c22] flex items-center justify-center font-bold">
+                        <i data-lucide="check-square" class="w-5 h-5"></i>
+                    </div>
+                    <p class="font-semibold text-gray-700 leading-relaxed">
+                        Vui lòng tích chọn bài thi phúc khảo ở danh sách bên trái để thực hiện phân công
+                    </p>
+                </div>
+
+                <!-- Active State PK -->
+                <div id="panel-pk-active" class="hidden-view flex flex-col gap-4">
+                    <div class="bg-red-50/60 border border-red-100 p-3 rounded-lg flex flex-col gap-2 text-xs">
+                        <div class="flex items-center justify-between text-red-950 font-bold">
+                            <span>Bài thi phúc khảo đã chọn:</span>
+                            <span class="text-[#9e1c22] font-extrabold">Chấm lại ẩn danh</span>
+                        </div>
+                        <div id="panel-pk-chips" class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
+                            <!-- Chips -->
+                        </div>
+                        <p class="text-[11px] text-red-700 font-bold bg-red-100/80 p-1.5 rounded border border-red-200">
+                            ⚠ Tự động loại bỏ cán bộ chấm lần 1 khỏi danh sách chọn.
+                        </p>
+                    </div>
+
+                    <div class="flex flex-col gap-2">
+                        <label class="font-bold text-gray-800 text-xs">Chọn Giảng viên chấm phúc khảo:</label>
+                        <input type="text" id="select-gv-panel-pk" list="gv-datalist-pk" placeholder="-- Click chọn hoặc gõ tên/mã giảng viên --" class="p-2.5 border border-gray-300 rounded-lg text-xs font-bold text-gray-900 outline-none focus:border-[#9e1c22] bg-white w-full shadow-xs" />
+                        <datalist id="gv-datalist-pk"></datalist>
+                    </div>
+
+                    <button onclick="triggerSaveFromPanelPk()" class="w-full bg-[#9e1c22] hover:bg-red-800 text-white font-bold py-3 rounded-lg shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer text-xs uppercase tracking-wide">
+                        <i data-lucide="check-circle-2" class="w-4 h-4"></i> Phân công Phúc khảo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Cửa sổ Modal Khu Vực Phân Công Chấm Thi (Modal Window cho UC 8.1 & UC 8.2) -->
+<div id="modal-assign-popup" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-[250] hidden-view animate-fade-in">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 max-w-xl w-full p-6 flex flex-col gap-4 text-xs font-sans">
+        <div class="flex items-center justify-between border-b border-gray-200 pb-3">
+            <h3 class="font-extrabold text-base text-blue-950 flex items-center gap-2" id="assign-popup-title">
+                <i data-lucide="user-check" class="text-blue-700 w-5 h-5"></i> Khu vực Phân công Chấm thi
+            </h3>
+            <button onclick="closeAssignPopup()" class="text-gray-400 hover:text-gray-700 font-bold p-1">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <div id="assign-popup-info-box" class="bg-blue-50 border border-blue-200 p-3 rounded-lg text-blue-900 font-semibold leading-relaxed">
+            <!-- Selected item details filled by JS -->
+        </div>
+
+        <div class="flex flex-col gap-2">
+            <label class="font-bold text-gray-800" id="assign-popup-label">Chọn giảng viên (Gõ tên hoặc mã để tìm kiếm nhanh):</label>
+            <input type="text" id="search-gv-popup-keyword" oninput="filterGvPopupOptions()" placeholder="🔍 Gõ từ khóa tìm tên hoặc mã giảng viên..." class="w-full p-2.5 border rounded outline-none bg-white font-sans text-xs" />
+            <select id="select-gv-popup" class="w-full p-2.5 border rounded outline-none bg-white font-bold text-gray-900 text-xs">
+                <option value="">-- Chọn giảng viên --</option>
+            </select>
+        </div>
+
+        <!-- Error Message Box -->
+        <div id="err-msg-popup" class="hidden-view border border-red-300 bg-red-100 text-red-700 p-2.5 rounded font-bold text-xs flex items-center gap-1.5">
+            <i data-lucide="alert-circle" class="w-4 h-4"></i>
+            <span id="err-msg-popup-text">Vui lòng chọn cán bộ chấm thi</span>
+        </div>
+
+        <div class="flex justify-end gap-3 pt-3 border-t border-gray-100">
+            <button onclick="closeAssignPopup()" class="px-5 py-2.5 rounded-lg border border-gray-300 font-bold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer">
+                Hủy
+            </button>
+            <button id="btn-save-assign-popup" onclick="triggerConfirmSaveFromPopup()" class="px-6 py-2.5 rounded-lg bg-[#9e1c22] hover:bg-red-800 text-white font-bold shadow transition-colors cursor-pointer flex items-center gap-1.5">
+                <i data-lucide="save" class="w-4 h-4"></i> LƯU PHÂN CÔNG
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Xác Nhận Phân Công (Confirm Modal Window) -->
+<div id="modal-confirm-assign" class="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-[300] hidden-view animate-fade-in">
+    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 max-w-md w-full p-6 flex flex-col gap-4 text-xs font-sans">
+        <div class="flex items-center gap-3 text-blue-900 border-b border-gray-100 pb-3">
+            <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
+                <i data-lucide="help-circle" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="font-extrabold text-base text-gray-900" id="confirm-modal-title">Xác nhận phân công</h3>
+                <p class="text-xs text-gray-500">Vui lòng kiểm tra lại trước khi xác nhận lưu vào CSDL</p>
+            </div>
+        </div>
+
+        <p class="text-sm font-semibold text-gray-800 leading-relaxed" id="confirm-modal-msg">
+            Bạn có chắc chắn muốn lưu phân công không?
+        </p>
+
+        <div class="flex justify-end gap-3 pt-3 border-t border-gray-100">
+            <button onclick="closeConfirmModal()" class="px-5 py-2.5 rounded-lg border border-gray-300 font-bold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer">
+                Hủy
+            </button>
+            <button id="confirm-modal-ok-btn" onclick="executeConfirmSave()" class="px-6 py-2.5 rounded-lg bg-[#9e1c22] hover:bg-red-800 text-white font-bold shadow transition-colors cursor-pointer flex items-center gap-1.5">
+                <i data-lucide="check" class="w-4 h-4"></i> Đồng ý
+            </button>
+        </div>
+    </div>
+</div>

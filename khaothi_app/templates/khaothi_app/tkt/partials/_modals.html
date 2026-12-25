@@ -1,0 +1,45 @@
+<!-- Modal: Chi tiết giờ coi thi của Giảng viên -->
+<div id="modal-gc-details" class="hidden-view fixed inset-0 bg-black/60 z-[100] flex items-center justify-center animate-fade-in">
+    <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full overflow-hidden animate-fade-in-down flex flex-col max-h-[85vh]">
+        <div class="bg-[#9e1c22] text-white p-4 flex justify-between items-center rounded-t-lg">
+            <h3 class="font-bold text-sm flex items-center gap-1.5"><i data-lucide="clock" class="w-4 h-4"></i> LỊCH SỬ CHI TIẾT GIỜ COI THI</h3>
+            <button onclick="hideGioCoiDetailsModal()" class="text-white hover:text-gray-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="p-6 flex-1 overflow-y-auto font-sans text-xs">
+            <div class="bg-gray-50 border border-gray-200 rounded p-4 mb-4 grid grid-cols-2 gap-4">
+                <div>
+                    <p class="text-gray-500">Họ tên cán bộ:</p>
+                    <strong class="text-sm text-gray-800" id="gc-detail-name">--</strong>
+                </div>
+                <div>
+                    <p class="text-gray-500">Mã cán bộ & Khoa:</p>
+                    <strong class="text-sm text-gray-800" id="gc-detail-code">--</strong>
+                </div>
+            </div>
+
+            <h4 class="font-bold text-gray-700 mb-2">Chi tiết các ca coi thi đã xác nhận:</h4>
+            <table class="w-full text-left border">
+                <thead class="bg-gray-100 text-gray-600 font-bold">
+                    <tr>
+                        <th class="px-4 py-2">Ngày thi</th>
+                        <th class="px-4 py-2">Ca thi</th>
+                        <th class="px-4 py-2">Học phần</th>
+                        <th class="px-4 py-2">Phòng thi</th>
+                        <th class="px-4 py-2 text-center">Giờ coi thi</th>
+                        <th class="px-4 py-2 text-center">Vai trò</th>
+                    </tr>
+                </thead>
+                <tbody id="gc-detail-table-tbody" class="divide-y divide-gray-100">
+                    <!-- Filled by JS -->
+                </tbody>
+            </table>
+        </div>
+        <div class="bg-gray-50 p-4 border-t flex justify-end gap-2">
+            <button onclick="hideGioCoiDetailsModal()" class="bg-gray-200 hover:bg-gray-300 text-gray-700 px-4 py-2 rounded font-bold">Đóng</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modals & Overlay -->
+<div id="overlay" class="hidden-view fixed inset-0 z-40 bg-black/0" onclick="closeAllDropdowns()"></div>
+

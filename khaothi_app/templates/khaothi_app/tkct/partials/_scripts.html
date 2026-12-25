@@ -1,0 +1,1610 @@
+<script>
+    // Synced global variables
+    let kyThiData = [];
+    let caThiData = [];
+    let lichThiData = [];
+    let hocPhiData = [];
+    let lopThiDiemData = [];
+
+    // ==========================================================
+    // Dữ liệu từ máy chủ
+    // ==========================================================
+    let phongThiData = [];
+    let tuiBaiData = [];
+    let phieuGiaoNhanData = [];
+    let dashTuiCurrentPage = 1;
+    const dashTuiPageSize = 5;
+    let taoTuiCurrentPage = 1;
+    const taoTuiPageSize = 6;
+
+    let activeViewId = "view-home";
+    let currentOpenDropdown = null;
+    let selectedPhongTaoTui = [];
+    let traCuuSubView = "list";
+    let activeTuiDetailId = null;
+    let activeTuiDoiChieuId = null;
+    let activeTuiKhoaId = null;
+    let isDecryptedPassword = false;
+    let activeGnMode = "nhan";
+    let activeGnKyNhanType = "goc";
+    let traCuuCurrentPage = 1;
+    let isStateLoaded = false;
+    let giaoNhanSelectedIds = new Set();
+    let giaoNhanFilteredItems = [];
+    let giaoNhanCurrentPage = 1;
+    const giaoNhanPageSize = 10;
+    let canBoCoiThiData = [];
+    let phucKhaoData = [];
+    let actorUsersData = [];
+    function draftKey(id) {
+        return 'tempPhach:{{ request.user.pk }}:' + id;
+    }
+    let traCuuPageSize = 3;
+    let detailActiveTab = "view";
+
+    async function loadStateFromServer() {
+        try {
+            const data = await portalData('/api/get_state/');
+
+            kyThiData = data.kyThiData || [];
+            caThiData = data.caThiData || [];
+            lichThiData = data.lichThiData || [];
+            hocPhiData = data.hocPhiData || [];
+            lopThiDiemData = data.lopThiDiemData || [];
+            phongThiData = data.phongThiGocData;
+            tuiBaiData = data.tuiPhachData;
+            phieuGiaoNhanData = data.phieuGiaoNhanData;
+            canBoCoiThiData = data.canBoCoiThiData;
+            phucKhaoData = data.phucKhaoData;
+            actorUsersData = data.actorUsers || [];
+            isStateLoaded = true;
+        } catch (e) {
+            showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+        }
+    }
+
+
+
+    window.onload = async function () {
+        initIcons();
+        await loadStateFromServer();
+        const savedViewId = sessionStorage.getItem('tkct_activeViewId');
+        navigate(savedViewId || 'view-home');
+    };
+
+    function initIcons() {
+        window.lucide?.createIcons();
+    }
+
+    function navigate(viewId) {
+        document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
+        const targetView = document.getElementById(viewId);
+        if (targetView) targetView.classList.remove('hidden-view');
+        sessionStorage.setItem('tkct_activeViewId', viewId);
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.classList.remove('bg-[#801418]', 'border-[#005691]', 'font-bold');
+            btn.classList.add('border-transparent');
+        });
+        closeAllDropdowns();
+
+        activeViewId = viewId;
+        let activeBtnId = 'nav-btn-home';
+        if (viewId.includes('tui') || viewId.includes('phach') || viewId.includes('doi-chieu')) activeBtnId = 'nav-btn-tui-bai';
+        else if (viewId.includes('giao-nhan') || viewId.includes('nhan-bai') || viewId.includes('ban-giao-bai')) activeBtnId = 'nav-btn-giao-nhan';
+
+        const activeBtn = document.getElementById(activeBtnId);
+        if (activeBtn) {
+            activeBtn.classList.remove('border-transparent');
+            activeBtn.classList.add('bg-[#801418]', 'border-[#005691]', 'font-bold');
+        }
+
+        if (viewId === 'view-home') renderDashboard();
+        else if (viewId === 'view-tao-tui-bai') renderViewTaoTui();
+        else if (viewId === 'view-tra-cuu-tui') { switchTraCuuSubView('list'); renderViewTraCuuTui(); }
+        else if (viewId === 'view-nhap-doi-chieu') resetViewDoiChieu();
+        else if (viewId === 'view-khoa-phach') renderViewKhoaPhach();
+        else if (viewId === 'view-nhan-bai' || viewId === 'view-ban-giao-bai') {
+            if (viewId === 'view-nhan-bai') hideGnDetailNhan();
+            renderGiaoNhan();
+        }
+
+        initIcons();
+    }
+
+    function navigateGiaoNhan(tab) {
+        activeGnMode = tab;
+        if (tab === 'nhan') navigate('view-nhan-bai');
+        else navigate('view-ban-giao-bai');
+    }
+    window.navigateGiaoNhan = navigateGiaoNhan;
+
+    function toggleDropdown(dropdownId, event) {
+        event.stopPropagation();
+        const dropdown = document.getElementById(dropdownId);
+        const overlay = document.getElementById('overlay');
+        const iconId = dropdownId.replace('dropdown-', 'icon-');
+        const icon = document.getElementById(iconId);
+
+        if (currentOpenDropdown === dropdownId) {
+            closeAllDropdowns();
+        } else {
+            closeAllDropdowns();
+            dropdown.classList.remove('hidden-view');
+            overlay.classList.remove('hidden-view');
+            if (icon) icon.setAttribute('data-lucide', 'chevron-up');
+            currentOpenDropdown = dropdownId;
+            initIcons();
+        }
+    }
+
+    function closeAllDropdowns() {
+        document.querySelectorAll('.dropdown-menu').forEach(el => el.classList.add('hidden-view'));
+        document.getElementById('overlay').classList.add('hidden-view');
+        document.querySelectorAll('[id^="icon-"]').forEach(icon => {
+            if (icon.parentElement.classList.contains('nav-btn')) icon.setAttribute('data-lucide', 'chevron-down');
+        });
+        currentOpenDropdown = null;
+        initIcons();
+    }
+
+    // ==========================================================
+    // DASHBOARD
+    // ==========================================================
+    function renderDashboard() {
+        // Sửa lỗi trạng thái Chưa làm phách
+        const countPhongCho = phongThiData.filter(p => p.status === "Chưa làm phách").length;
+        const countTuiDoiChieu = tuiBaiData.filter(t => t.status === "Đã tạo phách").length;
+        const countTuiDaKhoa = tuiBaiData.filter(t => t.status === "Đã khóa phách").length;
+        const countPhieuMoi = phieuGiaoNhanData.filter(p => p.canRespond).length;
+
+        document.getElementById('dash-phong-cho').innerText = countPhongCho;
+        document.getElementById('dash-tui-doi-chieu').innerText = countTuiDoiChieu;
+        document.getElementById('dash-tui-da-khoa').innerText = countTuiDaKhoa;
+        document.getElementById('dash-phieu-moi').innerText = countPhieuMoi;
+
+        // Render danh sách thông báo nghiệp vụ khẩn động dựa trên dữ liệu thực tế
+        const notifList = document.getElementById('dash-notifications-list');
+        if (notifList) {
+            let html = '';
+
+            // 0. Scan for rejected slips sent by TKCT
+            const rejectedSlips = phieuGiaoNhanData.filter(p => p.sender === "tkct" && p.status === "Bị từ chối");
+            rejectedSlips.forEach(p => {
+                const reasonText = p.rejectReason ? `<div class="mt-1 bg-red-50 border-l-2 border-red-500 p-2 rounded text-[10px] text-red-900 font-medium italic">Lý do: "${escapeHtml(p.rejectReason)}"</div>` : '';
+                html += `
+                <div class="p-3 bg-red-100 border border-red-300 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-red-200 transition-colors animate-pulse" onclick="navigateGiaoNhan('tao')">
+                    <div class="bg-red-600 p-1.5 rounded-full shadow-sm text-white shrink-0"><i data-lucide="alert-triangle" class="w-4 h-4"></i></div>
+                    <div class="flex-1">
+                        <h4 class="text-sm font-bold text-red-800 uppercase tracking-wide">⚠️ Phiếu bàn giao bị TỪ CHỐI!</h4>
+                        <p class="text-xs text-red-700 mt-1 font-semibold">Phiếu <strong>${escapeHtml(p.id)}</strong> trả Tổ Khảo thí đã bị từ chối nhận. Nhấp vào đây để xem chi tiết và phát hành phiếu mới.</p>
+                        ${reasonText}
+                    </div>
+                </div>`;
+            });
+
+            // 1. Thông báo phiếu bàn giao mới
+            if (countPhieuMoi > 0) {
+                html += `
+                <div class="p-3 bg-red-50 border border-red-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-red-100 transition-colors animate-pulse" onclick="navigateGiaoNhan('nhan')">
+                    <div class="bg-white p-1.5 rounded-full shadow-sm text-red-600 shrink-0"><i data-lucide="file-signature" class="w-4 h-4"></i></div>
+                    <div>
+                        <h4 class="text-sm font-bold text-gray-800">Yêu cầu nhận bàn giao bài thi</h4>
+                        <p class="text-xs text-gray-600 mt-1">Tổ Khảo thí vừa gửi <strong>${countPhieuMoi}</strong> phiếu bàn giao bài thi gốc. Vui lòng đếm bài vật lý và xác nhận nhận trách nhiệm.</p>
+                    </div>
+                </div>`;
+            }
+
+            // 2. Thông báo phòng chờ làm phách
+            if (countPhongCho > 0) {
+                html += `
+                <div class="p-3 bg-orange-50 border border-orange-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-orange-100 transition-colors" onclick="navigate('view-tao-tui')">
+                    <div class="bg-white p-1.5 rounded-full shadow-sm text-orange-600 shrink-0"><i data-lucide="layers" class="w-4 h-4"></i></div>
+                    <div>
+                        <h4 class="text-sm font-bold text-gray-800">Yêu cầu tạo túi bài thi & làm phách</h4>
+                        <p class="text-xs text-gray-600 mt-1">Có <strong>${countPhongCho}</strong> phòng thi đã nộp bài thi đang chờ cắt phách & dồntúi phách ẩn danh.</p>
+                    </div>
+                </div>`;
+            }
+
+            // 3. Thông báo túi chờ đối chiếu đầu phách
+            if (countTuiDoiChieu > 0) {
+                html += `
+                <div class="p-3 bg-blue-50 border border-blue-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-blue-100 transition-colors animate-pulse" onclick="navigate('view-doi-chieu')">
+                    <div class="bg-white p-1.5 rounded-full shadow-sm text-blue-600 shrink-0"><i data-lucide="file-search" class="w-4 h-4"></i></div>
+                    <div>
+                        <h4 class="text-sm font-bold text-gray-800">Yêu cầu đối chiếu đầu phách</h4>
+                        <p class="text-xs text-gray-600 mt-1">Có <strong>${countTuiDoiChieu}</strong> túi bài đã đánh phách cần đối chiếu kiểm dò đầu phách vật lý trước khi chuyển giao.</p>
+                    </div>
+                </div>`;
+            }
+
+            // 4. Các thông tin quy định cố định
+            html += `
+            <div class="p-3 bg-yellow-50 border border-yellow-100 rounded-lg flex gap-3 items-start">
+                <div class="bg-white p-1.5 rounded-full shadow-sm text-yellow-600 shrink-0"><i data-lucide="shield-check" class="w-4 h-4"></i></div>
+                <div>
+                    <h4 class="text-sm font-bold text-gray-800">Nguyên tắc ẩn danh tuyệt đối</h4>
+                    <p class="text-xs text-gray-600 mt-1">Mã phách sinh ra bắt buộc là chuỗi ngẫu nhiên không có quy luật để chống can thiệp hoặc đoán điểm bài thi.</p>
+                </div>
+            </div>
+            
+            <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg flex gap-3 items-start">
+                <div class="bg-white p-1.5 rounded-full shadow-sm text-slate-600 shrink-0"><i data-lucide="shield-alert" class="w-4 h-4"></i></div>
+                <div>
+                    <h4 class="text-sm font-bold text-gray-800">Nội quy bảo mật phòng phách</h4>
+                    <p class="text-xs text-gray-600 mt-1">Khu vực làm phách cách ly hoàn toàn, không mang thiết bị di động, camera giám sát hoạt động 24/7.</p>
+                </div>
+            </div>`;
+
+            notifList.innerHTML = html;
+        }
+
+        const tbody = document.getElementById('dash-tui-tbody');
+        tbody.innerHTML = '';
+        if (tuiBaiData.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-gray-400 py-4 italic">Chưa có túi phách nào được lập.</td></tr>`;
+            document.getElementById('dash-tui-pagination').innerHTML = '';
+            return;
+        }
+
+        // Thực hiện phân trang
+        const totalItems = tuiBaiData.length;
+        const totalPages = Math.ceil(totalItems / dashTuiPageSize);
+        if (dashTuiCurrentPage > totalPages) dashTuiCurrentPage = totalPages;
+        if (dashTuiCurrentPage < 1) dashTuiCurrentPage = 1;
+
+        const startIdx = (dashTuiCurrentPage - 1) * dashTuiPageSize;
+        const endIdx = startIdx + dashTuiPageSize;
+        const paginatedData = tuiBaiData.slice(startIdx, endIdx);
+
+        paginatedData.forEach(t => {
+            let statusBadge = `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-xs font-semibold">${t.status}</span>`;
+            if (t.status === 'Đã đối chiếu hợp lệ') statusBadge = `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs font-semibold">${t.status}</span>`;
+            if (t.status === 'Đã khóa phách') statusBadge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs font-semibold"><i class="w-3 h-3 inline pb-0.5" data-lucide="lock"></i> ${t.status}</span>`;
+
+            tbody.innerHTML += `
+                <tr class="hover:bg-gray-50 border-b border-gray-100 text-xs">
+                    <td class="px-4 py-2.5 font-mono font-bold text-blue-900">${t.id}</td>
+                    <td class="px-4 py-2.5 text-gray-700">${t.subjectName}</td>
+                    <td class="px-4 py-2.5 text-center font-medium">${t.papers} bài / ${t.rooms.length} phòng</td>
+                    <td class="px-4 py-2.5 text-center">${statusBadge}</td>
+                </tr>
+            `;
+        });
+
+        // Vẽ các nút điều hướng phân trang
+        const paginationDiv = document.getElementById('dash-tui-pagination');
+        if (paginationDiv) {
+            paginationDiv.innerHTML = `
+                <div>Hiển thị ${startIdx + 1} - ${Math.min(endIdx, totalItems)} / ${totalItems} túi</div>
+                <div class="flex items-center gap-1">
+                    <button onclick="changeDashTuiPage(1)" ${dashTuiCurrentPage === 1 ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&lt;&lt;</button>
+                    <button onclick="changeDashTuiPage(${dashTuiCurrentPage - 1})" ${dashTuiCurrentPage === 1 ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&lt;</button>
+                    <span class="px-2 font-semibold text-gray-700">Trang ${dashTuiCurrentPage}/${totalPages}</span>
+                    <button onclick="changeDashTuiPage(${dashTuiCurrentPage + 1})" ${dashTuiCurrentPage === totalPages ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&gt;</button>
+                    <button onclick="changeDashTuiPage(${totalPages})" ${dashTuiCurrentPage === totalPages ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&gt;&gt;</button>
+                </div>
+            `;
+        }
+
+        initIcons();
+
+    }
+
+    function changeDashTuiPage(page) {
+        dashTuiCurrentPage = page;
+        renderDashboard();
+    }
+    window.changeDashTuiPage = changeDashTuiPage;
+
+    // ==========================================================
+    // TẠO TÚI
+    // ==========================================================
+    function renderViewTaoTui() {
+        const select = document.getElementById('tao-tui-hoc-phan');
+        let filterMon = select ? select.value : '';
+
+        // Dynamically build subject list based on rooms waiting to be processed
+        if (select) {
+            const uniqueSubjects = [];
+            const seen = new Set();
+            phongThiData.forEach(p => {
+                if (p.status === "Chưa làm phách" && !seen.has(p.subjectId)) {
+                    seen.add(p.subjectId);
+                    uniqueSubjects.push({ id: p.subjectId, name: p.subjectName });
+                }
+            });
+            // Re-render select options, keeping the selection if it is still valid
+            let optionsHtml = '<option value="">-- Tất cả học phần --</option>';
+            uniqueSubjects.forEach(sub => {
+                optionsHtml += `<option value="${sub.id}">${sub.name}</option>`;
+            });
+            select.innerHTML = optionsHtml;
+            // Restore previous value if it exists in the new list
+            if (seen.has(filterMon)) {
+                select.value = filterMon;
+            } else {
+                select.value = '';
+                filterMon = '';
+            }
+        }
+
+        const tbody = document.getElementById('tao-tui-tbody');
+        tbody.innerHTML = '';
+
+        const listKhaDung = phongThiData.filter(p => p.status === "Chưa làm phách" && (filterMon === "" || p.subjectId === filterMon));
+
+        if (listKhaDung.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-gray-400 py-8 italic">Không có phòng thi nào.</td></tr>`;
+            updateTaoTuiPreview();
+            return;
+        }
+
+        const totalItems = listKhaDung.length;
+        const totalPages = Math.ceil(totalItems / taoTuiPageSize);
+        if (taoTuiCurrentPage > totalPages) taoTuiCurrentPage = totalPages;
+        if (taoTuiCurrentPage < 1) taoTuiCurrentPage = 1;
+
+        const startIdx = (taoTuiCurrentPage - 1) * taoTuiPageSize;
+        const endIdx = startIdx + taoTuiPageSize;
+        const paginatedList = listKhaDung.slice(startIdx, endIdx);
+
+        paginatedList.forEach(p => {
+            const isChecked = selectedPhongTaoTui.includes(p.id) ? 'checked' : '';
+            tbody.innerHTML += `
+                <tr class="hover:bg-gray-50 transition-colors">
+                    <td class="px-4 py-3 text-center"><input type="checkbox" value="${p.id}" ${isChecked} onchange="handlePhongTaoTuiCheckbox(this)" class="w-4 h-4 text-red-600 rounded cursor-pointer" /></td>
+                    <td class="px-4 py-3 font-mono font-bold">${p.name || p.phong || p.id}</td>
+                    <td class="px-4 py-3">${p.subjectName}</td>
+                    <td class="px-4 py-3 text-center font-bold text-blue-900">${p.papers}</td>
+                </tr>
+            `;
+        });
+
+        const paginationDiv = document.getElementById('tao-tui-pagination');
+        if (paginationDiv) {
+            paginationDiv.innerHTML = `
+                <div>Hiển thị ${startIdx + 1} - ${Math.min(endIdx, totalItems)} / ${totalItems} phòng thi</div>
+                <div class="flex items-center gap-1">
+                    <button onclick="changeTaoTuiPage(1)" ${taoTuiCurrentPage === 1 ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&lt;&lt;</button>
+                    <button onclick="changeTaoTuiPage(${taoTuiCurrentPage - 1})" ${taoTuiCurrentPage === 1 ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&lt;</button>
+                    <span class="px-2 font-semibold text-gray-700">Trang ${taoTuiCurrentPage}/${totalPages}</span>
+                    <button onclick="changeTaoTuiPage(${taoTuiCurrentPage + 1})" ${taoTuiCurrentPage === totalPages ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&gt;</button>
+                    <button onclick="changeTaoTuiPage(${totalPages})" ${taoTuiCurrentPage === totalPages ? 'disabled' : ''} class="px-2 py-1 border rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed">&gt;&gt;</button>
+                </div>
+            `;
+        }
+
+        updateTaoTuiPreview();
+
+    }
+
+    function changeTaoTuiPage(page) {
+        taoTuiCurrentPage = page;
+        renderViewTaoTui();
+    }
+    window.changeTaoTuiPage = changeTaoTuiPage;
+
+    function handlePhongTaoTuiCheckbox(cb) {
+        if (cb.checked) {
+            if (!selectedPhongTaoTui.includes(cb.value)) selectedPhongTaoTui.push(cb.value);
+        } else {
+            selectedPhongTaoTui = selectedPhongTaoTui.filter(id => id !== cb.value);
+        }
+        updateTaoTuiPreview();
+    }
+
+    function toggleAllPhongTaoTui(isChecked) {
+        const select = document.getElementById('tao-tui-hoc-phan');
+        const filterMon = select ? select.value : '';
+        const listKhaDung = phongThiData.filter(p => p.status === "Chưa làm phách" && (filterMon === "" || p.subjectId === filterMon));
+        
+        if (isChecked) {
+            listKhaDung.forEach(p => {
+                if (!selectedPhongTaoTui.includes(p.id)) selectedPhongTaoTui.push(p.id);
+            });
+        } else {
+            const listKhaDungIds = listKhaDung.map(p => p.id);
+            selectedPhongTaoTui = selectedPhongTaoTui.filter(id => !listKhaDungIds.includes(id));
+        }
+        renderViewTaoTui();
+    }
+
+    function handleAlternativeFlow3a() {
+        let filterMon = document.getElementById('tao-tui-hoc-phan').value;
+        // If filter is not selected, but user has ticked some checkboxes, auto-select the subject of the first checked room
+        if (!filterMon && selectedPhongTaoTui.length > 0) {
+            const firstSelectedRoom = phongThiData.find(x => x.id === selectedPhongTaoTui[0]);
+            if (firstSelectedRoom) {
+                filterMon = firstSelectedRoom.subjectId;
+                const selectEl = document.getElementById('tao-tui-hoc-phan');
+                if (selectEl) {
+                    selectEl.value = filterMon;
+                    renderViewTaoTui();
+                }
+            }
+        }
+        if (!filterMon) {
+            showGlobalToast('Kiểm tra thông tin', "Vui lòng chọn cụ thể một Học phần ở bộ lọc để thực hiện chọn tất cả!", 'warning');
+            return;
+        }
+        toggleAllPhongTaoTui(true);
+        document.getElementById('tao-tui-check-all').checked = true;
+    }
+
+    function updateTaoTuiPreview() {
+        document.getElementById('tao-tui-selected-count').innerText = selectedPhongTaoTui.length;
+        document.getElementById('preview-so-phong').innerText = `${selectedPhongTaoTui.length} Phòng`;
+
+        let totalPapers = 0;
+        selectedPhongTaoTui.forEach(id => {
+            const p = phongThiData.find(x => x.id === id);
+            if (p) totalPapers += p.papers;
+        });
+        document.getElementById('preview-tong-bai').innerText = `${totalPapers} bài`;
+
+        const previewBagsDiv = document.getElementById('preview-danh-sach-tui');
+        previewBagsDiv.innerHTML = '';
+
+        if (selectedPhongTaoTui.length === 0) {
+            previewBagsDiv.innerHTML = `<div class="text-xs text-gray-400 italic">Chọn phòng thi ở bảng trái</div>`;
+            return;
+        }
+
+        let currentBagSize = 0;
+        let bagCount = 1;
+        let currentBagRooms = [];
+        let bagDistribution = [];
+
+        for (let i = 0; i < selectedPhongTaoTui.length; i++) {
+            const p = phongThiData.find(x => x.id === selectedPhongTaoTui[i]);
+            if (!p) continue;
+
+            if (currentBagSize + p.papers > 60 && currentBagSize > 0) {
+                bagDistribution.push({ index: bagCount, qty: currentBagSize, rooms: [...currentBagRooms] });
+                bagCount++;
+                currentBagSize = p.papers;
+                currentBagRooms = [p.id];
+            } else {
+                currentBagSize += p.papers;
+                currentBagRooms.push(p.id);
+            }
+        }
+        if (currentBagSize > 0) {
+            bagDistribution.push({ index: bagCount, qty: currentBagSize, rooms: [...currentBagRooms] });
+        }
+
+        bagDistribution.forEach(b => {
+            const roomNames = b.rooms.map(id => {
+                const r = phongThiData.find(x => x.id === id);
+                return r ? (r.name || r.phong) : id;
+            }).join(', ');
+            previewBagsDiv.innerHTML += `
+                <div class="bg-gray-100 p-2 rounded border border-gray-200 text-xs text-gray-700">
+                    🔑 <strong>Túi dự kiến #${b.index}</strong>: <span class="text-blue-900 font-bold">${b.qty} bài</span> (${roomNames})
+                </div>
+            `;
+        });
+    }
+
+    function handleGhepPhongSubmit() {
+        if (selectedPhongTaoTui.length === 0) {
+            showGlobalToast("Lỗi ghép phòng", "Vui lòng chọn ít nhất 1 phòng thi để ghép", "error");
+            return;
+        }
+        const firstRoom = phongThiData.find(x => x.id === selectedPhongTaoTui[0]);
+        const targetSubjectId = firstRoom.subjectId;
+        const diffSubject = selectedPhongTaoTui.some(id => {
+            const r = phongThiData.find(x => x.id === id);
+            return r.subjectId !== targetSubjectId;
+        });
+
+        if (diffSubject) {
+            showGlobalToast("Lỗi ghép phòng", "Các phòng thi được ghép bắt buộc phải thuộc cùng một học phần", "error");
+            return;
+        }
+
+        const previewListDiv = document.getElementById('modal-ghep-phong-preview-list');
+        const roomNamesStr = selectedPhongTaoTui.map(id => {
+            const r = phongThiData.find(x => x.id === id);
+            return r ? (r.name || r.phong) : id;
+        }).join(', ');
+        if (previewListDiv) {
+            previewListDiv.innerHTML = `Danh sách phòng: ` + roomNamesStr;
+        }
+        const modal = document.getElementById('modal-ghep-phong');
+        if (modal) modal.classList.remove('hidden-view');
+    }
+    window.handleGhepPhongSubmit = handleGhepPhongSubmit;
+
+    function hideGhepPhongModal() { 
+        const modal = document.getElementById('modal-ghep-phong');
+        if (modal) modal.classList.add('hidden-view'); 
+    }
+    window.hideGhepPhongModal = hideGhepPhongModal;
+    window.confirmGhepPhongExecute = confirmGhepPhongExecute;
+
+    async function confirmGhepPhongExecute() {
+        hideGhepPhongModal();
+        const firstRoom = phongThiData.find(x => x.id === selectedPhongTaoTui[0]);
+        const subId = firstRoom.subjectId;
+        const subName = firstRoom.subjectName;
+
+        let currentBagSize = 0;
+        let currentBagRooms = [];
+        let tempRooms = [...selectedPhongTaoTui];
+        let createdBagIds = [];
+
+        let payload_tui_bais = [];
+        for (let i = 0; i < tempRooms.length; i++) {
+            const p = phongThiData.find(x => x.id === tempRooms[i]);
+            if (!p) continue;
+            payload_tui_bais.push({
+                ma_lich_thi: p.ma_lich_thi || p.id,
+                subjectId: p.subjectId,
+                papers: p.papers
+            });
+        }
+
+        try {
+            const response = await fetch('/tkct/api/tui-phach/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({ tui_bais: payload_tui_bais })
+            });
+
+            if (!response.ok) throw new Error('Network response was not ok');
+            
+            // Đồng bộ nạp lại toàn bộ dữ liệu mới nhất trực tiếp từ CSDL
+            await loadStateFromServer();
+
+        } catch (error) {
+            showGlobalToast("Lỗi", "Không thể tạo túi phách", "error");
+            return;
+        }
+
+        selectedPhongTaoTui = [];
+
+        document.getElementById('tao-tui-check-all').checked = false;
+        showGlobalToast("Thành công", "Tạo túi và sinh mã phách thành công!");
+        renderViewTaoTui();
+        renderDashboard();
+
+        if (createdBagIds.length > 0) {
+            const lastBagId = createdBagIds[createdBagIds.length - 1];
+            document.getElementById('filter-tui-id').value = lastBagId;
+            navigate('view-tra-cuu-tui');
+            renderViewTraCuuTui();
+        }
+    }
+
+    // ==========================================================
+    // TRA CỨU, ĐIỀU CHỈNH
+    // ==========================================================
+    function switchTraCuuSubView(mode) {
+        traCuuSubView = mode;
+        if (mode === 'list') {
+            document.getElementById('tui-subview-list').classList.remove('hidden-view');
+            document.getElementById('tui-subview-detail').classList.add('hidden-view');
+            document.getElementById('btn-back-to-list-tui').classList.add('hidden-view');
+        } else {
+            document.getElementById('tui-subview-list').classList.add('hidden-view');
+            document.getElementById('tui-subview-detail').classList.remove('hidden-view');
+            document.getElementById('btn-back-to-list-tui').classList.remove('hidden-view');
+        }
+    }
+
+    function changeTraCuuPage(dir) {
+        traCuuCurrentPage += dir;
+        renderViewTraCuuTui();
+    }
+
+    function switchDetailTab(tab) {
+        const tui = tuiBaiData.find(x => x.id === activeTuiDetailId);
+        const isLocked = tui.trang_thai !== "MoiTao";
+        if (tab === 'edit' && isLocked) {
+            showGlobalToast("Cảnh báo", "Túi bài thi đã được bàn giao, không thể điều chỉnh", "error");
+            return;
+        }
+
+        detailActiveTab = tab;
+        const btnView = document.getElementById('btn-detail-tab-view');
+        const btnEdit = document.getElementById('btn-detail-tab-edit');
+        const contentView = document.getElementById('detail-tab-content-view');
+        const contentEdit = document.getElementById('detail-tab-content-edit');
+
+        if (tab === 'view') {
+            btnView.className = "flex-1 py-3 text-center text-sm font-bold border-r border-gray-200 transition-colors bg-white text-[#9e1c22] border-b-2 border-b-[#9e1c22]";
+            btnEdit.className = "flex-1 py-3 text-center text-sm font-bold transition-colors text-gray-500 hover:text-gray-700";
+            contentView.classList.remove('hidden-view');
+            contentEdit.classList.add('hidden-view');
+        } else {
+            btnView.className = "flex-1 py-3 text-center text-sm font-bold border-r border-gray-200 transition-colors text-gray-500 hover:text-gray-700";
+            btnEdit.className = "flex-1 py-3 text-center text-sm font-bold transition-colors bg-white text-[#9e1c22] border-b-2 border-b-[#9e1c22]";
+            contentView.classList.add('hidden-view');
+            contentEdit.classList.remove('hidden-view');
+        }
+        initIcons();
+    }
+
+    function renderViewTraCuuTui() {
+        const select = document.getElementById('filter-tui-mon');
+        let filterMon = select ? select.value : '';
+
+        // Dynamically build subject list based on bags in the system
+        if (select) {
+            const uniqueSubjects = [];
+            const seen = new Set();
+            tuiBaiData.forEach(t => {
+                if (t.subjectId && !seen.has(t.subjectId)) {
+                    seen.add(t.subjectId);
+                    uniqueSubjects.push({ id: t.subjectId, name: t.subjectName });
+                }
+            });
+            let optionsHtml = '<option value="">Học phần: Tất cả</option>';
+            uniqueSubjects.forEach(sub => {
+                optionsHtml += `<option value="${sub.id}">${sub.name}</option>`;
+            });
+            select.innerHTML = optionsHtml;
+            if (seen.has(filterMon)) {
+                select.value = filterMon;
+            } else {
+                select.value = '';
+                filterMon = '';
+            }
+        }
+
+        const filterId = document.getElementById('filter-tui-id').value.trim().toUpperCase();
+        const tbody = document.getElementById('tra-cuu-tui-tbody');
+        tbody.innerHTML = '';
+
+        const list = tuiBaiData.filter(t => (filterId === "" || t.id.includes(filterId)) && (filterMon === "" || t.subjectId === filterMon));
+        if (list.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center text-gray-400 py-6 italic">Không tìm thấy túi bài thi phù hợp.</td></tr>`;
+            document.getElementById('tui-pagination-info').innerText = "Hiển thị 0-0 của 0 túi";
+            document.getElementById('tui-prev-page').disabled = true;
+            document.getElementById('tui-next-page').disabled = true;
+            return;
+        }
+
+        const totalItems = list.length;
+        const totalPages = Math.ceil(totalItems / traCuuPageSize) || 1;
+        if (traCuuCurrentPage > totalPages) traCuuCurrentPage = totalPages;
+        if (traCuuCurrentPage < 1) traCuuCurrentPage = 1;
+
+        const paginatedList = list.slice((traCuuCurrentPage - 1) * traCuuPageSize, traCuuCurrentPage * traCuuPageSize);
+
+        paginatedList.forEach(t => {
+            tbody.innerHTML += `
+            <tr class="hover:bg-gray-50 transition-colors">
+                <td class="px-6 py-4 font-mono font-bold text-blue-900">${t.id}</td>
+                <td class="px-6 py-4">${t.subjectName}</td>
+                <td class="px-6 py-4 text-center font-semibold">${t.papers}</td>
+                <td class="px-6 py-4 text-center"><span class="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs font-bold">${t.status}</span></td>
+                <td class="px-6 py-4 text-right">
+                    <button onclick="showTuiDetailPanel('${t.id}')" class="text-blue-600 hover:text-blue-800 font-bold text-sm inline-flex items-center gap-1">
+                        Xem <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                    </button>
+                </td>
+            </tr>`;
+        });
+
+        const startIdx = (traCuuCurrentPage - 1) * traCuuPageSize + 1;
+        const endIdx = Math.min(traCuuCurrentPage * traCuuPageSize, totalItems);
+        document.getElementById('tui-pagination-info').innerText = `Hiển thị ${startIdx}-${endIdx} của ${totalItems} túi`;
+        document.getElementById('tui-prev-page').disabled = (traCuuCurrentPage === 1);
+        document.getElementById('tui-next-page').disabled = (traCuuCurrentPage === totalPages);
+
+        initIcons();
+
+    }
+
+    function resetFilterTraCuuTui() {
+        document.getElementById('filter-tui-id').value = '';
+        document.getElementById('filter-tui-mon').value = '';
+        traCuuCurrentPage = 1;
+        renderViewTraCuuTui();
+    }
+
+    function showTuiDetailPanel(tuiId) {
+        activeTuiDetailId = tuiId;
+        isDecryptedPassword = false;
+        const tui = tuiBaiData.find(x => x.id === tuiId);
+        if (!tui) return;
+
+        const detailTuiId = document.getElementById('detail-tui-id');
+        if (detailTuiId) detailTuiId.innerText = tui.id;
+        
+        const detailStatus = document.getElementById('detail-tui-status');
+        if (detailStatus) detailStatus.innerText = tui.status;
+        
+        const detailPw = document.getElementById('detail-tui-pw');
+        if (detailPw) detailPw.innerText = "••••••••";
+
+        const isLocked = tui.status === "Đã đối chiếu hợp lệ" || tui.status === "Đã khóa phách" || tui.status === "Đang chấm" || tui.status === "Đã trả bài" || tui.status === "ChoKhopDiem" || tui.status === "DaKhopDiem";
+        const btnHuy = document.getElementById('btn-action-huy-tui');
+        const btnSave = document.getElementById('btn-save-adjust-tui');
+        const btnEditTab = document.getElementById('btn-detail-tab-edit');
+
+        if (isLocked) {
+            if (btnHuy) {
+                btnHuy.disabled = true;
+                btnHuy.className = "w-full bg-gray-100 border border-gray-200 text-gray-400 font-bold py-3 px-4 rounded cursor-not-allowed flex justify-center items-center gap-2";
+            }
+            if (btnSave) btnSave.classList.add('hidden-view');
+            if (btnEditTab) {
+                btnEditTab.disabled = true;
+                btnEditTab.classList.add('opacity-50', 'cursor-not-allowed');
+                btnEditTab.title = "Túi bài thi đã được bàn giao, không thể điều chỉnh";
+            }
+        } else {
+            if (btnHuy) {
+                btnHuy.disabled = false;
+                btnHuy.className = "w-full bg-white border border-red-200 text-red-600 font-bold py-3 px-4 rounded shadow-sm hover:bg-red-50 flex justify-center items-center gap-2 transition-all";
+            }
+            if (btnSave) btnSave.classList.remove('hidden-view');
+            if (btnEditTab) {
+                btnEditTab.disabled = false;
+                btnEditTab.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnEditTab.title = "";
+            }
+        }
+
+        // Populate rooms and phách lists in view tab
+        const roomsTbody = document.getElementById('detail-rooms-tbody');
+        if (roomsTbody) {
+            roomsTbody.innerHTML = '';
+            const roomsList = tui.rooms || [];
+            roomsList.forEach(rid => {
+                const p = phongThiData.find(x => x.id === rid || x.name === rid || x.phong === rid);
+                const roomName = p ? (p.name || p.phong || rid) : rid;
+                const paperCount = roomsList.length === 1 ? (tui.papers ?? tui.so_bai ?? p?.papers) : (p?.papers ?? p?.so_bai);
+                roomsTbody.innerHTML += `<tr class="border-b border-gray-100 hover:bg-gray-50"><td class="py-2 font-mono font-semibold">${roomName}</td><td class="py-2 text-right font-bold text-blue-900">${paperCount == null ? '—' : paperCount + ' bài'}</td></tr>`;
+            });
+        }
+
+        const phachTbody = document.getElementById('detail-phach-tbody');
+        if (phachTbody) {
+            phachTbody.innerHTML = '';
+            let phachList = tui.phachGoc || [];
+            phachList.forEach((ph, idx) => {
+                const student = (tui.phachStudentMap && tui.phachStudentMap[ph]) ? tui.phachStudentMap[ph] : { sbd: '', name: 'Chưa có dữ liệu thí sinh' };
+                phachTbody.innerHTML += `
+                    <tr class="border-b border-gray-100 hover:bg-gray-50">
+                        <td class="py-1.5 text-gray-400">${idx + 1}</td>
+                        <td class="py-1.5 font-mono text-gray-600">${student.sbd}</td>
+                        <td class="py-1.5 text-gray-700 font-semibold">${student.name}</td>
+                        <td class="py-1.5 font-mono font-bold text-[#9e1c22]">${ph}</td>
+                    </tr>`;
+            });
+        }
+
+        tempRoomsTableA = [...(tui.rooms || [])];
+        tempRoomsTableB = phongThiData.filter(p => 
+            p.subjectId === tui.subjectId && p.kyThiId === tui.kyThiId &&
+            p.status === "Chưa làm phách" && 
+            !tempRoomsTableA.includes(p.id) && 
+            !tempRoomsTableA.includes(p.name) && 
+            !tempRoomsTableA.includes(p.phong)
+        ).map(p => p.id);
+        renderAdjustTwoTables();
+        switchDetailTab('view');
+        switchTraCuuSubView('detail');
+        initIcons();
+    }
+    window.showTuiDetailPanel = showTuiDetailPanel;
+
+    function renderAdjustTwoTables() {
+        const tui = tuiBaiData.find(x => x.id === activeTuiDetailId);
+        const panelA = document.getElementById('adjust-table-a');
+        const panelB = document.getElementById('adjust-table-b');
+        panelA.innerHTML = ''; panelB.innerHTML = '';
+        let currentTotal = 0;
+
+        const isLocked = tui.trang_thai !== "MoiTao";
+
+        tempRoomsTableA.forEach(rid => {
+            const p = phongThiData.find(x => x.id === rid || x.name === rid || x.phong === rid) || { id: rid, papers: 0 };
+            const pPapers = p.papers || p.so_bai || 0;
+            currentTotal += pPapers;
+            const displayName = p.name || p.phong || rid;
+            const btn = !isLocked ? `<button onclick="moveRoomAdjust('A', '${rid}')" class="text-red-500 hover:bg-red-50 p-1.5 rounded bg-white shadow-sm border border-gray-200 font-bold"><i data-lucide="arrow-right" class="w-4 h-4"></i></button>` : '';
+            panelA.innerHTML += `<div class="p-2 border border-gray-200 rounded flex justify-between items-center bg-white text-xs shadow-sm font-mono font-bold text-gray-700"><div>${displayName}<br><span class="text-[10px] text-gray-500 font-sans font-normal">${pPapers} bài</span></div>${btn}</div>`;
+        });
+
+        tempRoomsTableB.forEach(rid => {
+            const p = phongThiData.find(x => x.id === rid || x.name === rid || x.phong === rid) || { id: rid, papers: 0 };
+            const pPapers = p.papers || p.so_bai || 0;
+            const displayName = p.name || p.phong || rid;
+            const btn = !isLocked ? `<button onclick="moveRoomAdjust('B', '${rid}')" class="text-green-600 hover:bg-green-50 p-1.5 rounded bg-white shadow-sm border border-gray-200 font-bold"><i data-lucide="arrow-left" class="w-4 h-4"></i></button>` : '';
+            panelB.innerHTML += `<div class="p-2 border border-dashed border-gray-300 rounded flex justify-between items-center bg-gray-50 text-xs shadow-sm font-mono font-bold text-gray-600">${btn}<div class="text-right">${displayName}<br><span class="text-[10px] text-gray-500 font-sans font-normal">${pPapers} bài</span></div></div>`;
+        });
+
+        const indicator = document.getElementById('detail-tui-indicator');
+        const errBanner = document.getElementById('adjust-error-banner');
+        const btnSave = document.getElementById('btn-save-adjust-tui');
+
+        indicator.innerText = `Tổng tính toán: ${currentTotal} bài`;
+
+        if (currentTotal > 60) {
+            indicator.className = "text-sm font-semibold px-3 py-1 rounded-full border bg-red-100 text-red-800 border-red-200";
+            errBanner.classList.remove('hidden-view');
+            btnSave.disabled = true;
+            btnSave.classList.replace('bg-blue-600', 'bg-gray-400');
+            btnSave.classList.remove('hover:bg-blue-700');
+        } else {
+            indicator.className = "text-sm font-semibold px-3 py-1 rounded-full border bg-blue-50 text-blue-800 border-blue-200";
+            errBanner.classList.add('hidden-view');
+            btnSave.disabled = false;
+            btnSave.classList.replace('bg-gray-400', 'bg-blue-600');
+            btnSave.classList.add('hover:bg-blue-700');
+        }
+        initIcons();
+    }
+
+    function moveRoomAdjust(from, rid) {
+        if (from === 'A') { tempRoomsTableA = tempRoomsTableA.filter(id => id !== rid); tempRoomsTableB.push(rid); }
+        else { tempRoomsTableB = tempRoomsTableB.filter(id => id !== rid); tempRoomsTableA.push(rid); }
+        renderAdjustTwoTables();
+    }
+
+    function handleSaveAdjustTui() {
+        if (tempRoomsTableA.length === 0) {
+            showGlobalToast("Lỗi điều chỉnh", "Không được để trống túi phách!", "error");
+            return;
+        }
+        document.getElementById('txt-xac-nhan-luu-tui').innerText = `Xác nhận lưu thay đổi cho túi bài thi ${activeTuiDetailId}?`;
+        document.getElementById('modal-luu-tui').classList.remove('hidden-view');
+    }
+
+    function hideLuuTuiModal() { document.getElementById('modal-luu-tui').classList.add('hidden-view'); }
+
+    async function updateBag(id,payload){
+        await portalData('/tkct/api/tui-phach/'+encodeURIComponent(id)+'/',{
+            method:'PATCH',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+            body:JSON.stringify(payload)
+        });
+        localStorage.removeItem(draftKey(id));
+        await loadStateFromServer();
+        renderDashboard();
+    }
+    async function confirmLuuTuiExecute(){
+        hideLuuTuiModal();
+        const bag=tuiBaiData.find(t=>t.id===activeTuiDetailId);
+        try{
+            await updateBag(bag.id,{rooms:tempRoomsTableA,original:bag.rooms});
+            switchTraCuuSubView('list');
+            renderViewTraCuuTui();
+            showGlobalToast('Đã cập nhật túi phách',bag.id);
+        }catch(e){showGlobalToast('Không thể điều chỉnh',e.message,'error')}
+    }
+    function handleHuyTuiPhach() { 
+        const tui = tuiBaiData.find(x => x.id === activeTuiDetailId);
+        if (tui && (tui.status === "Đã đối chiếu hợp lệ" || tui.status === "Đã khóa phách" || tui.status === "Đang chấm" || tui.status === "Đã trả bài" || tui.status === "ChoKhopDiem" || tui.status === "DaKhopDiem")) {
+            showGlobalToast("Không thể hủy", "Túi bài thi đã đối chiếu hợp lệ hoặc khóa phách nên không thể hủy!", "error");
+            return;
+        }
+        const modal = document.getElementById('modal-huy-tui');
+        if (modal) modal.classList.remove('hidden-view'); 
+    }
+    window.handleHuyTuiPhach = handleHuyTuiPhach;
+
+    function hideHuyTuiModal() { 
+        const modal = document.getElementById('modal-huy-tui');
+        if (modal) modal.classList.add('hidden-view'); 
+    }
+    window.hideHuyTuiModal = hideHuyTuiModal;
+
+    async function confirmHuyTuiExecute() {
+        hideHuyTuiModal();
+        const tui = tuiBaiData.find(x => x.id === activeTuiDetailId);
+        if (!tui) return;
+        const password = await askAction('Nhập mật khẩu để xác nhận hủy túi phách',true);
+        if (!password) return;
+        try {
+            const response = await fetch(`/tkct/api/tui-phach/${encodeURIComponent(tui.id)}/`, {
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')},
+                body: JSON.stringify({password})
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể hủy túi phách.');
+            await loadStateFromServer();
+            showGlobalToast('Đã hủy', 'Túi phách đã được hủy và mã phách đã được thu hồi.');
+        } catch (error) {
+            showGlobalToast('Lỗi', error.message, 'error');
+            return;
+        }
+        switchTraCuuSubView('list');
+        renderViewTraCuuTui();
+        renderDashboard();
+    }
+    window.confirmHuyTuiExecute = confirmHuyTuiExecute;
+
+    function resetViewDoiChieu() {
+        const savedId = sessionStorage.getItem('tkct_activeTuiDoiChieuId');
+        if (savedId) {
+            document.getElementById('ndc-search-id').value = savedId;
+            handleSearchDoiChieuTui();
+        } else {
+            activeTuiDoiChieuId = null;
+            document.getElementById('ndc-search-id').disabled = false;
+            document.getElementById('ndc-search-id').value = '';
+            document.getElementById('ndc-step2').classList.add('hidden-view');
+            document.getElementById('ndc-error').classList.add('hidden-view');
+            document.getElementById('ndc-success').classList.add('hidden-view');
+        }
+    }
+
+    function validatePhachInput(inputEl) {
+        const val = inputEl.value.trim().toUpperCase();
+        if (val === '') {
+            inputEl.className = "w-full max-w-[160px] border border-gray-300 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none focus:border-[#9e1c22] focus:ring-1 focus:ring-[#9e1c22] shadow-xs text-center transition-all";
+            return;
+        }
+        const isMatch = /^PH(?:-[A-F0-9]{24}|\d{4,5})$/.test(val);
+        if (!isMatch) {
+            inputEl.className = "w-full max-w-[160px] border-yellow-500 bg-yellow-50 text-yellow-800 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none ring-1 ring-yellow-400 text-center shadow-xs transition-all";
+        } else {
+            inputEl.className = "w-full max-w-[160px] border-green-500 bg-green-50 text-green-800 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none ring-1 ring-green-400 text-center shadow-xs transition-all";
+        }
+    }
+
+    function handleSearchDoiChieuTui() {
+        const searchId = document.getElementById('ndc-search-id').value.trim().toUpperCase();
+        const tui = tuiBaiData.find(x => x.id.toUpperCase() === searchId);
+        if (!tui) {
+            showGlobalToast("Lỗi tìm kiếm", "Không tìm thấy mã túi bài thi này trên hệ thống!", "error");
+            return;
+        }
+
+        activeTuiDoiChieuId = tui.id;
+        sessionStorage.setItem('tkct_activeTuiDoiChieuId', tui.id);
+        document.getElementById('ndc-active-id').innerText = tui.id;
+        document.getElementById('ndc-search-id').disabled = false;
+
+        // Try to load saved progress from memory or localStorage
+        let tempValues = tui.tempPhach || null;
+        if (!tempValues) {
+            const saved = localStorage.getItem(draftKey(tui.id));
+            if (saved) {
+                try {
+                    tempValues = JSON.parse(saved);
+                } catch (e) {
+                    console.error("Lỗi đọc tiến độ lưu tạm:", e);
+                }
+            }
+        }
+
+        const grid = document.getElementById('ndc-inputs-grid');
+        grid.innerHTML = '';
+        const limit = tui.papers;
+        const isAlreadyMatched = (tui.status === "Đã đối chiếu hợp lệ" || tui.status === "Đã khóa phách" || tui.status === "Đang chấm");
+
+        const phachList = tui.phachGoc || [];
+
+        for (let i = 1; i <= limit; i++) {
+            let val = '';
+            let isDisabled = false;
+            let classStr = "w-full max-w-[160px] border border-gray-300 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none focus:border-[#9e1c22] focus:ring-1 focus:ring-[#9e1c22] shadow-xs text-center transition-all";
+            
+            if (isAlreadyMatched) {
+                val = phachList[i - 1] || '';
+                isDisabled = true;
+                classStr = "w-full max-w-[160px] border-gray-200 bg-gray-100 text-gray-500 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none cursor-not-allowed text-center shadow-inner";
+            } else if (tempValues && tempValues[i - 1]) {
+                val = tempValues[i - 1].value || '';
+                isDisabled = tempValues[i - 1].disabled || false;
+                
+                if (isDisabled) {
+                    classStr = "w-full max-w-[160px] border-gray-200 bg-gray-100 text-gray-500 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none cursor-not-allowed text-center shadow-inner";
+                } else if (val) {
+                    const isMatch = /^PH(?:-[A-F0-9]{24}|\d{4,5})$/.test(val);
+                    if (isMatch) {
+                        classStr = "w-full max-w-[160px] border-green-500 bg-green-50 text-green-800 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none ring-1 ring-green-400 text-center shadow-xs transition-all";
+                    } else {
+                        classStr = "w-full max-w-[160px] border-yellow-500 bg-yellow-50 text-yellow-800 rounded-lg px-3 py-1.5 font-mono text-xs font-bold uppercase outline-none ring-1 ring-yellow-400 text-center shadow-xs transition-all";
+                    }
+                }
+            }
+            
+            const disabledAttr = isDisabled ? 'disabled' : '';
+
+            const currentPhach = phachList[i - 1] || '';
+            const studentObj = (tui.phachStudentMap && currentPhach && tui.phachStudentMap[currentPhach]) ? tui.phachStudentMap[currentPhach] : null;
+            const studentName = studentObj?.name || 'Chưa có dữ liệu thí sinh';
+            const studentSbd = studentObj?.sbd || 'Chưa có SBD';
+            const studentMasv = studentObj?.masv || studentObj?.ma_sv || 'Chưa có mã SV';
+
+            grid.innerHTML += `
+            <tr class="hover:bg-red-50/40 transition-colors whitespace-nowrap">
+                <td class="px-4 py-2.5 text-center font-mono font-bold text-gray-400 whitespace-nowrap">${i}</td>
+                <td class="px-4 py-2.5 font-mono font-bold text-gray-800 whitespace-nowrap">
+                    <span class="bg-gray-100 text-gray-700 px-2.5 py-1 rounded text-xs font-mono font-bold border border-gray-200/60 inline-block whitespace-nowrap">${studentSbd}</span>
+                </td>
+                <td class="px-4 py-2.5 font-mono text-gray-600 font-semibold whitespace-nowrap">${studentMasv}</td>
+                <td class="px-4 py-2.5 font-bold text-gray-800 text-xs whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="user" class="w-3.5 h-3.5 text-red-700 shrink-0"></i>
+                        <span class="whitespace-nowrap">${studentName}</span>
+                    </div>
+                </td>
+                <td class="px-4 py-2.5 text-center whitespace-nowrap">
+                    <input type="text" id="ndc-input-${i}" value="${escapeHtml(val)}" ${disabledAttr} oninput="validatePhachInput(this)" placeholder="PH..." class="${classStr}" />
+                </td>
+            </tr>`;
+        }
+        initIcons();
+        document.getElementById('ndc-step2').classList.remove('hidden-view');
+        document.getElementById('ndc-error').classList.add('hidden-view');
+        
+        if (isAlreadyMatched) {
+            document.getElementById('ndc-success').classList.remove('hidden-view');
+            const btnVerify = document.getElementById('ndc-btn-verify');
+            btnVerify.disabled = true;
+            btnVerify.className = "flex-1 bg-gray-400 text-white font-bold py-3 rounded cursor-not-allowed flex items-center justify-center gap-2";
+        } else {
+            document.getElementById('ndc-success').classList.add('hidden-view');
+            const btnVerify = document.getElementById('ndc-btn-verify');
+            btnVerify.disabled = false;
+            btnVerify.className = "flex-1 bg-[#9e1c22] text-white font-bold py-3 rounded shadow hover:bg-red-800 flex items-center justify-center gap-2";
+        }
+    }
+
+    function handleDoiChieuLuuTam() {
+        const tui = tuiBaiData.find(x => x.id === activeTuiDoiChieuId);
+        if (!tui) return;
+
+        const limit = tui.papers;
+        const tempValues = [];
+        for (let i = 1; i <= limit; i++) {
+            const el = document.getElementById(`ndc-input-${i}`);
+            if (el) {
+                tempValues.push({
+                    value: el.value.trim().toUpperCase(),
+                    disabled: el.disabled
+                });
+            }
+        }
+        
+        // Save to localStorage and memory
+        try {
+            localStorage.setItem(draftKey(tui.id), JSON.stringify(tempValues));
+        } catch {
+            return showGlobalToast('Không lưu được bản nháp', 'Kiểm tra quyền lưu trữ hoặc dung lượng trình duyệt.', 'error');
+        }
+        tui.tempPhach = tempValues;
+
+
+        showGlobalToast("Thành công", "Đã lưu nháp trên trình duyệt này.");
+    }
+
+    async function handleExecuteDoiChieuSoKhop(){
+        const bag=tuiBaiData.find(t=>t.id===activeTuiDoiChieuId);
+        if(!bag)return;
+        const codes=Array.from({length:bag.papers},(_,i)=>document.getElementById('ndc-input-'+(i+1)).value.trim().toUpperCase());
+        try{
+            await updateBag(bag.id,{codes});
+            handleSearchDoiChieuTui();
+            showGlobalToast('Đã đối chiếu mã phách',bag.id);
+        }catch(e){showGlobalToast('Chưa đối chiếu được',e.message,'error')}
+    }
+    function navigateToKhoaPhachFromDoiChieu() {
+        navigate('view-khoa-phach');
+        renderViewKhoaPhach();
+    }
+    window.navigateToKhoaPhachFromDoiChieu = navigateToKhoaPhachFromDoiChieu;
+
+    // ==========================================================
+    // KHÓA DANH SÁCH MÃ PHÁCH
+    // ==========================================================
+    function renderViewKhoaPhach() {
+        const tbody = document.getElementById('khoa-phach-tbody');
+        tbody.innerHTML = '';
+        const list = tuiBaiData.filter(t => t.trang_thai === "MoiTao" && t.status === "Đã đối chiếu hợp lệ");
+
+        if (list.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="text-center text-gray-400 py-6 italic">Hiện không có túi phách nào đang chờ niêm phong.</td></tr>`;
+            return;
+        }
+
+        list.forEach(t => {
+            tbody.innerHTML += `
+            <tr class="hover:bg-gray-50 transition-colors">
+                <td class="px-6 py-4 font-mono font-bold text-blue-900">${t.id}</td>
+                <td class="px-6 py-4">${t.subjectName}</td>
+                <td class="px-6 py-4 text-center font-bold">${t.papers} bài</td>
+                <td class="px-6 py-4 text-right">
+                    <button onclick="triggerShowKhoaPhachModal('${t.id}')" class="bg-red-600 text-white px-4 py-2 rounded text-xs font-bold shadow hover:bg-red-700 flex items-center gap-1 ml-auto">
+                        <i data-lucide="lock" class="w-3.5 h-3.5"></i> KHÓA
+                    </button>
+                </td>
+            </tr>`;
+        });
+        initIcons();
+
+    }
+
+    function triggerShowKhoaPhachModal(tuiId) {
+        activeTuiKhoaId = tuiId;
+        document.getElementById('txt-xac-nhan-khoa').innerHTML = `Bạn có chắc chắn muốn khóa danh sách mã phách của túi <strong>${tuiId}</strong> không? Sau khi khóa sẽ không thể chỉnh sửa mã phách.`;
+        document.getElementById('modal-khoa-error').classList.add('hidden-view');
+        document.getElementById('modal-khoa-pw-input').value = '';
+        document.getElementById('modal-khoa-step1').classList.remove('hidden-view');
+        document.getElementById('modal-khoa-step2').classList.add('hidden-view');
+        document.getElementById('modal-khoa').classList.remove('hidden-view');
+    }
+
+    function goToKhoaStep2() {
+        document.getElementById('modal-khoa-step1').classList.add('hidden-view');
+        document.getElementById('modal-khoa-step2').classList.remove('hidden-view');
+    }
+
+    function hideKhoaModal() { document.getElementById('modal-khoa').classList.add('hidden-view'); }
+
+    async function confirmKhoaExecute() {
+        const password = document.getElementById('modal-khoa-pw-input').value;
+        try {
+            const response = await fetch(`/tkct/api/tui-phach/${encodeURIComponent(activeTuiKhoaId)}/khoa/`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')},
+                body: JSON.stringify({password})
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể khóa túi phách.');
+            await loadStateFromServer();
+            hideKhoaModal();
+            showGlobalToast('Thành công', 'Khóa túi phách thành công.');
+            renderViewKhoaPhach();
+            renderDashboard();
+        } catch (error) {
+            document.getElementById('modal-khoa-error').innerText = error.message;
+            document.getElementById('modal-khoa-error').classList.remove('hidden-view');
+            document.getElementById('modal-khoa-pw-input').value = '';
+        }
+    }
+
+    // ==========================================================
+    // GIAO NHẬN
+    // ==========================================================
+    function switchGiaoNhanTab(tab) {
+        activeGnMode = tab;
+        const tabs = ['nhan', 'tao', 'lich-su'];
+
+        tabs.forEach(t => {
+            const btn = document.getElementById(`tab-btn-${t}`);
+            const content = document.getElementById(`tab-content-${t}`);
+            if (!btn || !content) return;
+
+            btn.className = "text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 text-gray-600 hover:bg-gray-100 shadow-none";
+            content.classList.add('hidden-view');
+
+            if (t === tab) {
+                if (t === 'nhan') btn.className = "text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 bg-green-100 text-green-800 shadow-sm";
+                else if (t === 'tao') btn.className = "text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 bg-blue-100 text-blue-800 shadow-sm";
+                else btn.className = "text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 bg-gray-200 text-gray-800 shadow-sm";
+                content.classList.remove('hidden-view');
+            }
+        });
+
+        if (tab === 'nhan') hideGnDetailNhan();
+        renderGiaoNhan();
+    }
+
+    function populateGiaoNhanFilterSubjects(items, getSubjectFn) {
+        const select = document.getElementById('gn-filter-subject');
+        if (!select) return;
+        const subjects = new Set();
+        items.forEach(item => {
+            const sName = getSubjectFn(item).split(' (')[0];
+            if (sName) subjects.add(sName);
+        });
+        select.innerHTML = '<option value="">Tất cả Học phần</option>';
+        Array.from(subjects).sort().forEach(s => {
+            select.innerHTML += `<option value="${s}">${s}</option>`;
+        });
+        const searchInput = document.getElementById('gn-filter-search');
+        if (searchInput) searchInput.value = '';
+    }
+
+    window.changeGiaoNhanPage = function (delta) {
+        giaoNhanCurrentPage += delta;
+        const totalPages = Math.ceil(giaoNhanFilteredItems.length / giaoNhanPageSize) || 1;
+        if (giaoNhanCurrentPage < 1) giaoNhanCurrentPage = 1;
+        if (giaoNhanCurrentPage > totalPages) giaoNhanCurrentPage = totalPages;
+        renderGiaoNhanPage();
+    }
+
+    window.handleGiaoNhanCheckboxChange = function (el) {
+        if (el.checked) {
+            giaoNhanSelectedIds.add(el.value);
+        } else {
+            giaoNhanSelectedIds.delete(el.value);
+        }
+    }
+
+    window.filterGiaoNhanList = function () {
+        const searchVal = document.getElementById('gn-filter-search').value.toLowerCase().trim();
+        const subjectVal = document.getElementById('gn-filter-subject').value;
+        const tuiKhaDung = tuiBaiData.filter(t => t.canReturn);
+
+        giaoNhanFilteredItems = tuiKhaDung.filter(t => {
+            const sName = (t.subjectName || '').split(' (')[0];
+            const matchesSearch = !searchVal ||
+                (t.id || '').toLowerCase().includes(searchVal) ||
+                (t.subjectName || '').toLowerCase().includes(searchVal);
+            const matchesSubject = !subjectVal || sName === subjectVal;
+            return matchesSearch && matchesSubject;
+        });
+
+        giaoNhanCurrentPage = 1;
+        renderGiaoNhanPage();
+    }
+
+    function renderGiaoNhanPage() {
+        const listTuiDiv = document.getElementById('gn-list-tui-kha-dung');
+        if (!listTuiDiv) return;
+        listTuiDiv.innerHTML = '';
+
+        const totalPages = Math.ceil(giaoNhanFilteredItems.length / giaoNhanPageSize) || 1;
+        if (giaoNhanCurrentPage > totalPages) giaoNhanCurrentPage = totalPages;
+
+        const start = (giaoNhanCurrentPage - 1) * giaoNhanPageSize;
+        const end = start + giaoNhanPageSize;
+        const pageItems = giaoNhanFilteredItems.slice(start, end);
+
+        if (pageItems.length === 0) {
+            listTuiDiv.innerHTML = `<div class="col-span-full text-xs text-gray-400 italic text-center py-12 bg-white rounded-lg border border-dashed border-gray-200">Không tìm thấy túi bài thi nào phù hợp.</div>`;
+        } else {
+            pageItems.forEach(t => {
+                const isChecked = giaoNhanSelectedIds.has(t.id);
+                const bgBadge = 'bg-amber-50 text-amber-700 border-amber-100';
+
+                const checkedClasses = isChecked
+                    ? 'bg-blue-50/50 border-blue-500 ring-1 ring-blue-500/20'
+                    : 'bg-white border-slate-200 hover:border-blue-400 hover:bg-slate-50/30';
+
+                listTuiDiv.innerHTML += `
+                    <label class="gn-item flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all duration-150 shadow-sm ${checkedClasses}">
+                        <div class="flex items-center h-5 mt-0.5">
+                            <input type="checkbox" value="${t.id}" onchange="handleGiaoNhanCheckboxChange(this)" ${isChecked ? 'checked' : ''} class="w-3.5 h-3.5 text-blue-600 rounded border-gray-300 focus:ring-blue-500" />
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex flex-col gap-0.5">
+                                <span class="font-extrabold text-slate-800 text-[12.5px] tracking-wide leading-tight">${t.id}</span>
+                                <span class="text-slate-500 text-[11px] font-sans font-medium line-clamp-1 leading-normal">${t.subjectName}</span>
+                                <span class="inline-flex items-center w-fit px-1.5 py-0.5 rounded text-[10px] font-bold font-sans border ${bgBadge} mt-1">${t.papers} bài</span>
+                            </div>
+                        </div>
+                        <div class="shrink-0 bg-slate-100 p-2 rounded-lg text-slate-500 flex items-center justify-center">
+                            <i data-lucide="package" class="w-4 h-4 text-amber-600"></i>
+                        </div>
+                    </label>
+                `;
+            });
+        }
+
+        // Update pagination controls
+        document.getElementById('gn-pagination-info').innerText = `Trang ${giaoNhanCurrentPage} / ${totalPages}`;
+        document.getElementById('gn-btn-prev').disabled = giaoNhanCurrentPage === 1;
+        document.getElementById('gn-btn-next').disabled = giaoNhanCurrentPage === totalPages;
+        initIcons();
+    }
+
+    function renderGiaoNhan() {
+        const receiver = document.getElementById('select-pbg-user');
+        const users = actorUsersData.filter(u => u.role === 'tkt');
+        const selected = receiver.value;
+        receiver.replaceChildren(new Option(users.length ? 'Chọn người nhận' : 'Chưa có tài khoản Tổ Khảo thí', ''));
+        users.forEach(u => receiver.add(new Option(u.full_name ? u.full_name + ' (' + u.username + ')' : u.username, u.id)));
+        if (users.some(u => String(u.id) === selected)) receiver.value = selected;
+        else if (users.length === 1) receiver.value = users[0].id;
+        // 1. Phiếu nhận chờ duyệt
+        const listNhanDiv = document.getElementById('gn-list-cho-nhan');
+        const badge = document.getElementById('badge-cho-nhan');
+        
+        if (listNhanDiv) {
+            listNhanDiv.innerHTML = '';
+            const pendingNhan = phieuGiaoNhanData.filter(p => p.canRespond);
+            if (pendingNhan.length === 0) {
+                listNhanDiv.innerHTML = `<div class="text-center text-gray-400 py-12 italic text-sm">Không có phiếu bàn giao bài thi nào đang chờ bạn kiểm nhận.</div>`;
+                if (badge) badge.classList.add('hidden-view');
+            } else {
+                if (badge) {
+                    badge.classList.remove('hidden-view');
+                    badge.innerText = pendingNhan.length;
+                }
+
+                pendingNhan.forEach(p => {
+                    const pid = p.id || p.ma_phieu || '—';
+                    const pflow = p.flow || `${p.sender_name || 'Bên giao'} ➔ ${p.receiver_name || 'Bên nhận'}`;
+                    listNhanDiv.innerHTML += `
+                        <div class="border border-green-200 bg-green-50/50 rounded-xl p-5 flex justify-between items-center hover:shadow-md hover:bg-green-50 transition-all cursor-pointer mb-3" data-id="${escapeHtml(pid)}" onclick="showGnDetailNhan(this.dataset.id)">
+                            <div class="flex gap-4 items-center">
+                                <div class="bg-white p-3 rounded-xl text-green-600 shadow-sm border border-green-100"><i data-lucide="file-text" class="w-6 h-6"></i></div>
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-mono font-bold text-gray-900 text-base">${escapeHtml(pid)}</span>
+                                        <span class="bg-blue-100 text-blue-800 text-[10px] px-2 py-0.5 rounded-full font-bold">Bài thi gốc</span>
+                                    </div>
+                                    <p class="text-xs text-gray-500 mt-1 flex items-center gap-1"><i data-lucide="arrow-right-left" class="w-3.5 h-3.5"></i> Tuyến: <strong>${pflow}</strong></p>
+                                </div>
+                            </div>
+                            <button data-id="${escapeHtml(pid)}" onclick="event.stopPropagation(); showGnDetailNhan(this.dataset.id)" class="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-lg font-bold text-xs shadow-sm hover:shadow flex items-center gap-1.5 font-sans transition-all">
+                                KIỂM ĐẾM <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    `;
+                });
+            }
+        }
+
+        // 2. Danh sách túi khả dụng để giao/trả
+        const listTuiKhaDungContainer = document.getElementById('gn-list-tui-kha-dung');
+        if (listTuiKhaDungContainer) {
+            const tuiKhaDung = tuiBaiData.filter(t => t.canReturn);
+            populateGiaoNhanFilterSubjects(tuiKhaDung, t => t.subjectName);
+            giaoNhanSelectedIds.clear();
+            filterGiaoNhanList();
+        }
+
+        // 3. Lịch sử nhận bài (recipient = tkct)
+        const histNhanTbody = document.getElementById('gn-lich-su-nhan-tbody');
+        if (histNhanTbody) {
+            histNhanTbody.innerHTML = '';
+            const tkctReceipts = phieuGiaoNhanData.filter(p => p.recipient === "tkct" || p.receiver === "tkct");
+            tkctReceipts.forEach(p => {
+                const pid = p.id || p.ma_phieu || '—';
+                const pflow = p.flow || `${p.sender_name || 'Bên giao'} ➔ ${p.receiver_name || 'Bên nhận'}`;
+                const pqty = p.qty || (p.chi_tiet ? p.chi_tiet.length : 1);
+                const pstatus = p.status || (p.trang_thai === 'ChoXacNhan' ? 'Chờ bạn xác nhận' : 'Đã hoàn tất');
+                let stBadge = `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs font-bold">${pstatus}</span>`;
+                let rejectInfo = "";
+                if (pstatus === "Đã hoàn tất" || pstatus === "Đã xác nhận") stBadge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs font-bold">✓ Đã tiếp nhận</span>`;
+                if (pstatus === "Bị từ chối") {
+                    stBadge = `<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded text-xs font-bold">✗ Hủy phiếu</span>`;
+                    if (p.rejectReason) {
+                        rejectInfo = `<div class="text-[10px] text-red-600 font-normal italic mt-1">Lý do: "${escapeHtml(p.rejectReason)}"</div>`;
+                    }
+                }
+
+                histNhanTbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 text-xs">
+                        <td class="px-4 py-2.5 font-mono font-bold text-blue-600 hover:underline">
+                            <div class="flex items-center gap-2">
+                                <button data-id="${escapeHtml(pid)}" onclick="showGnDetailNhan(this.dataset.id)" class="hover:text-blue-800 font-mono font-bold text-left">${escapeHtml(pid)}</button>
+                                <a href="/export-pdf/?id=${pid}" target="_blank" title="Tải PDF" class="text-gray-400 hover:text-red-600 transition"><i data-lucide="file-text" class="w-3.5 h-3.5"></i></a>
+                            </div>
+                        </td>
+                        <td class="px-4 py-2.5 text-gray-700 font-semibold">${pflow}</td>
+                        <td class="px-4 py-2.5 text-center font-bold">${pqty}</td>
+                        <td class="px-4 py-2.5 text-center">${stBadge}${rejectInfo}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        // 4. Lịch sử giao bài (sender = tkct)
+        const histGiaoTbody = document.getElementById('gn-lich-su-giao-tbody');
+        if (histGiaoTbody) {
+            histGiaoTbody.innerHTML = '';
+            const tkctHandovers = phieuGiaoNhanData.filter(p => p.sender === "tkct");
+            tkctHandovers.forEach(p => {
+                const pid = p.id || p.ma_phieu || '—';
+                const pflow = p.flow || `${p.sender_name || 'Bên giao'} ➔ ${p.receiver_name || 'Bên nhận'}`;
+                const pqty = p.qty || (p.chi_tiet ? p.chi_tiet.length : 1);
+                const pstatus = p.status || (p.trang_thai === 'ChoXacNhan' ? 'Chờ bạn xác nhận' : 'Đã hoàn tất');
+                let stBadge = `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-xs font-bold">${pstatus}</span>`;
+                let rejectInfo = "";
+                if (pstatus === "Đã hoàn tất" || pstatus === "Đã xác nhận") stBadge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-xs font-bold">✓ Đã tiếp nhận</span>`;
+                if (pstatus === "Bị từ chối") {
+                    stBadge = `<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded text-xs font-bold">✗ Hủy phiếu</span>`;
+                    if (p.rejectReason) {
+                        rejectInfo = `<div class="text-[10px] text-red-600 font-normal italic mt-1">Lý do: "${escapeHtml(p.rejectReason)}"</div>`;
+                    }
+                }
+
+                histGiaoTbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 text-xs">
+                        <td class="px-4 py-2.5 font-mono font-bold text-blue-600 hover:underline">
+                            <div class="flex items-center gap-2">
+                                <button data-id="${escapeHtml(pid)}" onclick="showGnDetailNhan(this.dataset.id)" class="hover:text-blue-800 font-mono font-bold text-left">${escapeHtml(pid)}</button>
+                                <a href="/export-pdf/?id=${pid}" target="_blank" title="Tải PDF" class="text-gray-400 hover:text-red-600 transition"><i data-lucide="file-text" class="w-3.5 h-3.5"></i></a>
+                            </div>
+                        </td>
+                        <td class="px-4 py-2.5 text-gray-700 font-semibold">${pflow}</td>
+                        <td class="px-4 py-2.5 text-center font-bold">${pqty}</td>
+                        <td class="px-4 py-2.5 text-center">${stBadge}${rejectInfo}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        initIcons();
+
+    }
+
+    let activeNhanPhieuId = null;
+    function showGnDetailNhan(phieuId) {
+        activeNhanPhieuId = phieuId;
+        const phieu = phieuGiaoNhanData.find(x => x.id === phieuId);
+        if (!phieu) return;
+
+
+        const actorNames = {
+            "tkt": "Tổ Khảo thí",
+            "tkct": "Thư ký Chấm thi",
+            "dvcm": "Giáo vụ Khoa",
+            "gv": "Giảng viên",
+            "tkcoithi": "Thư ký Coi thi",
+            "ldp": "Lãnh đạo phòng",
+            "cvht": "Chuyên viên Hệ thống"
+        };
+
+        document.getElementById('gn-detail-nhan-title').innerText = 'Chi tiết: ' + phieu.type;
+        document.getElementById('gn-detail-nhan-id').innerText = phieu.id;
+        document.getElementById('gn-detail-nhan-giao').innerText = phieu.sender_name || actorNames[phieu.sender] || phieu.sender;
+        document.getElementById('gn-detail-nhan-type').innerText = phieu.type;
+        bindHandoverFiles('', phieu);
+
+        const rejectBox = document.getElementById('gn-detail-reject-box');
+        if (rejectBox) {
+            if (phieu.status === "Bị từ chối") {
+                rejectBox.classList.remove('hidden');
+                document.getElementById('gn-detail-reject-reason').innerText = `Lý do: "${phieu.rejectReason || 'Chưa ghi nhận lý do'}"`;
+            } else {
+                rejectBox.classList.add('hidden');
+            }
+        }
+
+        const actionsFooter = document.getElementById('gn-detail-actions-footer');
+        if (actionsFooter) {
+            if (phieu.canRespond) {
+                actionsFooter.classList.remove('hidden-view');
+            } else {
+                actionsFooter.classList.add('hidden-view');
+            }
+        }
+
+        const tbody = document.getElementById('gn-detail-nhan-tbody');
+        tbody.innerHTML = '';
+
+        const rooms = phieu.roomDetails || [];
+        const items = rooms.length ? rooms : (phieu.bags || []).map(id =>
+            tuiBaiData.find(bag => bag.id === id) || {id});
+        for (const item of items) {
+            const row = tbody.insertRow();
+            const values = [item.id, item.subjectName || 'Chưa có học phần',
+                item.papers == null ? 'Chưa có số bài' : item.papers + ' bài'];
+            values.forEach((value, index) => {
+                const cell = row.insertCell();
+                cell.textContent = value;
+                cell.className = 'px-4 py-2 ' + ['font-mono font-bold text-gray-700', '', 'text-center font-bold'][index];
+            });
+        }
+
+        document.getElementById('gn-detail-nhan').classList.remove('hidden-view');
+        initIcons();
+    }
+
+    function hideGnDetailNhan() { document.getElementById('gn-detail-nhan').classList.add('hidden-view'); }
+
+    function handleTuChoiNhanPhieuGoc() {
+        const input = document.getElementById('tkct-tu-choi-ly-do-input');
+        if (input) input.value = '';
+        const modal = document.getElementById('tkct-modal-nhap-ly-do-tu-choi');
+        if (modal) modal.classList.remove('hidden-view');
+    }
+    window.handleTuChoiNhanPhieuGoc = handleTuChoiNhanPhieuGoc;
+
+    function hideTuChoiLyDoModal() {
+        const modal = document.getElementById('tkct-modal-nhap-ly-do-tu-choi');
+        if (modal) modal.classList.add('hidden-view');
+    }
+    window.hideTuChoiLyDoModal = hideTuChoiLyDoModal;
+
+    async function confirmTuChoiLyDoModal() {
+        const reason = document.getElementById('tkct-tu-choi-ly-do-input')?.value.trim();
+        if (!reason) { showGlobalToast('Thiếu lý do', 'Vui lòng nhập lý do từ chối.', 'error'); return; }
+        try {
+            const response = await fetch(`/tkt/api/phieu-giao-nhan/${encodeURIComponent(activeNhanPhieuId)}/tu-choi/`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({ly_do: reason})});
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không thể từ chối phiếu.');
+            await loadStateFromServer(); hideTuChoiLyDoModal(); hideGnDetailNhan(); renderGiaoNhan();
+            showGlobalToast('Đã từ chối', 'Phiếu đã được cập nhật.');
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.confirmTuChoiLyDoModal = confirmTuChoiLyDoModal;
+
+    function showGnKyNhanModal(type) {
+        activeGnKyNhanType = type;
+        confirmKyNhanPhieuExecute();
+    }
+
+    function hideGnKyNhanModal() { 
+        const m = document.getElementById('modal-gn-ky-nhan');
+        if (m) m.classList.add('hidden-view'); 
+    }
+
+    window.showGnDetailNhan = showGnDetailNhan;
+    window.hideGnDetailNhan = hideGnDetailNhan;
+    window.handleTuChoiNhanPhieuGoc = handleTuChoiNhanPhieuGoc;
+    window.showGnKyNhanModal = showGnKyNhanModal;
+    window.hideGnKyNhanModal = hideGnKyNhanModal;
+    window.confirmKyNhanPhieuExecute = confirmKyNhanPhieuExecute;
+
+    async function confirmKyNhanPhieuExecute() {
+        hideGnKyNhanModal();
+        const phieu = phieuGiaoNhanData.find(x => (x.id === activeNhanPhieuId || x.ma_phieu === activeNhanPhieuId));
+        if (!phieu) return;
+        try {
+            const response = await fetch(`/tkt/api/phieu-giao-nhan/${encodeURIComponent(phieu.ma_phieu || phieu.id)}/xac-nhan/`, {
+                method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')}
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể xác nhận phiếu.');
+            await loadStateFromServer();
+            hideGnDetailNhan();
+            renderGiaoNhan();
+            showGlobalToast('Thành công', 'Đã xác nhận tiếp nhận bài thi.');
+        } catch (error) {
+            showGlobalToast('Lỗi xác nhận', error.message, 'error');
+        }
+    }
+
+    let selectedAttachmentFile = null;
+    function handleGiaoNhanFileSelect(input) {
+        if(input.files && input.files[0]) {
+            selectedAttachmentFile = input.files[0];
+            document.getElementById('gn-file-status').textContent = 'Đã chọn: ' + selectedAttachmentFile.name;
+        }
+    }
+    window.handleGiaoNhanFileSelect = handleGiaoNhanFileSelect;
+
+    async function handleExecuteTaoPhieuChuyenDi() {
+        const listIds = Array.from(giaoNhanSelectedIds);
+        if (listIds.length === 0) {
+            showGlobalToast("Lỗi giao nhận", "Vui lòng chọn ít nhất 1 túi phách hợp lệ để tiến hành bàn giao đi!", "error");
+            return;
+        }
+
+        const receiverId = document.getElementById('select-pbg-user').value;
+        const receiver = actorUsersData.find(u => u.role === 'tkt' && String(u.id) === receiverId);
+        if (!receiver) {
+            showGlobalToast('Lỗi giao nhận', 'Vui lòng chọn người nhận thuộc Tổ Khảo thí.', 'error');
+            return;
+        }
+        const formData = new FormData();
+        formData.append('loai_phieu', 'TKCT_TO_TKT');
+        formData.append('nguoi_nhan', receiver.id);
+        formData.append('chi_tiet', JSON.stringify(listIds.map(ma_tui => ({tui_phach: ma_tui}))));
+        if (selectedAttachmentFile) formData.append('bien_ban_giao_nhan', selectedAttachmentFile);
+        try {
+            const response = await fetch('/tkt/api/phieu-giao-nhan/', {method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')}, body: formData});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể tạo phiếu giao nhận.');
+            await loadStateFromServer();
+            showGlobalToast('Thành công', `Đã phát hành phiếu trả bài thi ${result.ma_phieu || result.id}!`);
+        } catch (error) {
+            showGlobalToast('Lỗi giao nhận', error.message, 'error');
+            return;
+        }
+        giaoNhanSelectedIds.clear();
+        filterGiaoNhanList();
+        
+        // Reset file upload field
+        selectedAttachmentFile = null;
+        const fileInput = document.getElementById('gn-file-input');
+        if (fileInput) fileInput.value = '';
+        const statusSpan = document.getElementById('gn-file-status');
+        if (statusSpan) statusSpan.innerText = "Tải biên bản rọc phách (.pdf, .jpg)";
+
+        renderGiaoNhan();
+    }
+
+
+</script>

@@ -1,0 +1,103 @@
+<div id="view-danh-sach-lich" class="view-section hidden-view animate-fade-in flex flex-col h-full">
+    <div class="mb-6 border-b border-gray-200 pb-4 flex justify-between items-end">
+        <div>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="calendar-plus" class="text-blue-600"></i> Lập Danh sách & Lịch thi</h2>
+        </div>
+        <div class="flex gap-2">
+            <button id="btn-dsl-tab-ds" onclick="switchDslTab('ds')" class="bg-blue-900 text-white px-4 py-2 rounded text-sm font-semibold shadow">1. Lập Danh sách thi</button>
+            <button id="btn-dsl-tab-lich" onclick="switchDslTab('lich')" class="bg-gray-100 text-gray-700 px-4 py-2 rounded text-sm font-semibold hover:bg-gray-200">2. Lập Lịch thi</button>
+        </div>
+    </div>
+
+    <!-- Tab Content 1: Danh sách thi -->
+    <div id="dsl-tab-ds" class="grid grid-cols-3 gap-6 flex-1">
+        <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-5 space-y-4">
+            <h3 class="font-bold text-[#9e1c22] border-b pb-2 text-sm uppercase">Tra cứu danh sách dự thi</h3>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1">CHỌN LỊCH THI:</label>
+                <select id="dsl-roster-exam" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none" onchange="loadDanhSachDuThi()">
+                    <option value="">Chọn lịch thi đã lập</option>
+                </select>
+            </div>
+            <div class="bg-blue-50 text-blue-900 p-3 rounded text-xs border border-blue-100 leading-relaxed">
+                Danh sách hiển thị là thí sinh đã được tạo cùng lịch thi. Trạng thái đủ điều kiện lấy từ dữ liệu đăng ký học phần hiện có; chức năng đối chiếu học phí và gửi duyệt chưa được tích hợp.
+            </div>
+            <button onclick="loadDanhSachDuThi()" class="w-full bg-[#9e1c22] text-white font-bold py-2.5 rounded shadow hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i> Tải danh sách
+            </button>
+        </div>
+
+        <div class="col-span-2 bg-white border border-gray-200 rounded-lg shadow-sm flex flex-col">
+            <div class="p-4 bg-gray-50 border-b border-gray-200 font-bold text-gray-700 text-sm">
+                Kết quả đối chiếu điều kiện dự thi của sinh viên
+            </div>
+            <div class="flex-1 overflow-y-auto max-h-[350px]">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-gray-100 text-gray-600 sticky top-0">
+                        <tr>
+                            <th class="px-4 py-2 border-b">Mã sinh viên</th>
+                            <th class="px-4 py-2 border-b">Họ tên</th>
+                            <th class="px-4 py-2 border-b">Số báo danh</th>
+                            <th class="px-4 py-2 border-b text-center">Điểm danh</th>
+                            <th class="px-4 py-2 border-b text-center">Mã phách</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dsl-students-tbody" class="divide-y divide-gray-100">
+                        <tr><td colspan="5" class="text-center text-gray-400 py-8 italic">Chọn lịch thi để tải danh sách thí sinh.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab Content 2: Lập lịch thi -->
+    <div id="dsl-tab-lich" class="hidden-view grid grid-cols-3 gap-6 flex-1">
+        <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-5 space-y-4">
+            <h3 class="font-bold text-blue-900 border-b pb-2 text-sm uppercase">Lập lịch ca thi & phòng</h3>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1">CHỌN KỲ THI:</label>
+                <select id="dsl-lich-kythi" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none" onchange="populateCaThiDropdown()"></select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1">CHỌN CA THI:</label>
+                <select id="dsl-lich-cathi" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none"></select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1">CHỌN LỚP HỌC PHẦN:</label>
+                <select id="dsl-lich-subject" onchange="updateScheduleOptions()" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none"></select>
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1">PHÒNG THI:</label>
+                <select id="dsl-lich-phong" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none"></select>
+            </div>
+            <label id="replacement-choice" class="hidden-view text-xs text-blue-900">
+                <input type="checkbox" id="dsl-replacement" onchange="updateScheduleOptions()"> Lập lịch thay thế trống để Thư ký coi thi bố trí từng hồ sơ đã được duyệt
+            </label>
+            <p id="dsl-eligibility" class="text-xs text-gray-700" role="status"></p>
+            <p class="rounded border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">Sau khi lập lịch, mở mục <strong>Quản lý Cán bộ coi thi</strong> để phân công hai giám thị cho lịch thi.</p>
+            <button onclick="handleLậpLịchThiSubmit()" class="w-full bg-[#9e1c22] text-white font-bold py-2.5 rounded shadow hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> Lập lịch ca thi
+            </button>
+        </div>
+
+        <div class="col-span-2 bg-white border border-gray-200 rounded-lg shadow-sm flex flex-col">
+            <div class="p-4 bg-gray-50 border-b border-gray-200 font-bold text-gray-700 text-sm">
+                Lịch thi và phân công coi thi
+            </div>
+            <div class="flex-1 overflow-y-auto max-h-[350px]">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-gray-100 text-gray-600 sticky top-0">
+                        <tr>
+                            <th class="px-4 py-2 border-b">Học phần</th>
+                            <th class="px-4 py-2 border-b">Ngày thi</th>
+                            <th class="px-4 py-2 border-b">Ca thi</th>
+                            <th class="px-4 py-2 border-b">Phòng</th>
+                            <th class="px-4 py-2 border-b">Giám thị</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dsl-lich-tbody" class="divide-y divide-gray-100"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

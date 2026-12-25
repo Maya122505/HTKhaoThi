@@ -1,0 +1,1062 @@
+<!-- Scripts Section -->
+<script>
+    // Synced global variables
+    let kyThiData = [];
+    let caThiData = [];
+    let lichThiData = [];
+    let hocPhiData = [];
+    let lopThiDiemData = [];
+
+    let phongThiGocData = [];
+    let tuiPhachData = [];
+    let phieuGiaoNhanData = [];
+    let canBoCoiThiData = [];
+    let phucKhaoData = [];
+    let auditLogsData = [];
+    let systemConfigsData = {};
+    let absenceHolidayData = [];
+    let subjectsData = [];
+    let roomsData = [];
+
+    let isStateLoaded = false;
+    let activeViewId = "view-home";
+    let isSystemLocked = false;
+
+    window.onload = async function() {
+        initIcons();
+        await loadStateFromServer();
+        const savedViewId = sessionStorage.getItem('cvht_activeViewId');
+        navigate(savedViewId || 'view-home');
+    };
+
+    function initIcons() { window.lucide?.createIcons(); }
+
+    async function loadStateFromServer() {
+        try {
+            const data = await portalData('/api/get_state/');
+
+            kyThiData = data.kyThiData || [];
+            caThiData = data.caThiData || [];
+            lichThiData = data.lichThiData || [];
+            hocPhiData = data.hocPhiData || [];
+            lopThiDiemData = data.lopThiDiemData || [];
+            phongThiGocData = data.phongThiGocData;
+            tuiPhachData = data.tuiPhachData;
+            phieuGiaoNhanData = data.phieuGiaoNhanData;
+            canBoCoiThiData = data.canBoCoiThiData;
+            phucKhaoData = data.phucKhaoData;
+            auditLogsData = data.auditLogs || [];
+            systemConfigsData = data.systemConfigsData || {};
+            for(const prefix of ['nd','pk']){
+                for(const [key,field] of Object.entries({namhoc:'nam_hoc',hocky:'hoc_ky',dotthi:'dot_thi'})){
+                    const select=document.getElementById('config-'+prefix+'-'+key);
+                    const choices=[...new Set(kyThiData.map(k=>k[field]).filter(Boolean))];
+                    select.replaceChildren(...choices.map(v=>new Option(v,v)));
+                }
+            }
+            subjectsData = data.subjectsData || [];
+            roomsData = data.roomsData || [];
+            isStateLoaded = true;
+        } catch(e) {
+            showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+        }
+    }
+
+function navigate(viewId) {
+        document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
+        const targetView = document.getElementById(viewId);
+        if(targetView) targetView.classList.remove('hidden-view');
+        sessionStorage.setItem('cvht_activeViewId', viewId);
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.classList.remove('bg-[#801418]', 'border-[#005691]', 'font-bold');
+            btn.classList.add('border-transparent');
+        });
+
+        activeViewId = viewId;
+        const activeBtnMap = {
+            'view-home': 'nav-btn-home',
+            'view-danh-muc': 'nav-btn-danh-muc',
+            'view-cau-hinh': 'nav-btn-cau-hinh'
+        };
+        const activeBtn = document.getElementById(activeBtnMap[viewId]);
+        if (activeBtn) {
+            activeBtn.classList.remove('border-transparent');
+            activeBtn.classList.add('bg-[#801418]', 'border-[#005691]', 'font-bold');
+        }
+
+        if(viewId === 'view-home') {
+            renderLogs();
+        } else if(viewId === 'view-danh-muc') {
+            renderDanhMuc();
+        } else if(viewId === 'view-cau-hinh') {
+            const selector = document.getElementById('config-type-selector');
+            if (selector) {
+                selector.value = "nhap_diem_hp";
+                switchConfigType("nhap_diem_hp");
+            }
+        }
+        initIcons();
+    }
+    window.navigate = navigate;
+
+    function openMilestone(type) {
+        const form = document.getElementById('config-area-moc');
+        form.dataset.field = type === 'nhap_thanh_phan' ? 'nhap_tp' : type;
+        document.getElementById('milestone-title').textContent = document.getElementById('config-type-selector').selectedOptions[0].text;
+        const periods = new Map();
+        for (const k of kyThiData) {
+            if (k.nam_hoc && k.hoc_ky && k.dot_thi) {
+                const fields = [k.nam_hoc, k.hoc_ky, k.dot_thi];
+                periods.set(fields.join('_'), fields.join(' · '));
+            }
+        }
+        const select = document.getElementById('milestone-period');
+        const previous = select.value;
+        select.replaceChildren(...Array.from(periods, ([key,label]) => new Option(label,key)));
+        if (periods.has(previous)) select.value = previous;
+        if (!periods.size) select.add(new Option('Chưa có đợt thi đủ thông tin',''));
+        form.classList.remove('hidden-view');
+        loadMilestone();
+    }
+    function loadMilestone() {
+        const form = document.getElementById('config-area-moc');
+        const key = document.getElementById('milestone-period').value;
+        document.getElementById('milestone-value').value = systemConfigsData.nhapDiem?.[key]?.[form.dataset.field] || '';
+        form.querySelector('button').disabled = !key || !!form.dataset.saving;
+    }
+    async function saveMilestone(form) {
+        const key = document.getElementById('milestone-period').value;
+        if (!key || form.dataset.saving) return;
+        const patch = {[form.dataset.field]: document.getElementById('milestone-value').value};
+        form.dataset.saving = '1';
+        form.querySelector('button').disabled = true;
+        try {
+            await portalData('/cvht/api/configs/', {
+                method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                body:JSON.stringify({systemConfigsData:{nhapDiem:{[key]:patch}}})
+            });
+            systemConfigsData.nhapDiem ??= {};
+            Object.assign(systemConfigsData.nhapDiem[key] ??= {}, patch);
+            showGlobalToast('Đã lưu thời hạn', key.split('_').join(' · '), 'success');
+        } catch (error) {
+            showGlobalToast('Không lưu được thời hạn', error.message, 'error');
+        } finally {
+            delete form.dataset.saving;
+            form.querySelector('button').disabled = !document.getElementById('milestone-period').value;
+        }
+    }
+
+    function switchConfigType(val) {
+        document.querySelectorAll('.config-sub-view').forEach(el => el.classList.add('hidden-view'));
+        if(val === 'nhap_diem_hp') {
+            document.getElementById('config-area-nhap-diem-hp').classList.remove('hidden-view');
+            loadConfigNhapDiem();
+        } else if(val === 'phuc_khao') {
+            document.getElementById('config-area-phuc-khao').classList.remove('hidden-view');
+            loadConfigPhucKhao();
+        } else if(val === 'nop_de') {
+            openMilestone(val);
+        } else if(val === 'nhap_thanh_phan') {
+            openMilestone(val);
+        } else if(val === 'trong_so') {
+            loadAssessmentCourses();
+            document.getElementById('config-area-trong_so').classList.remove('hidden-view');
+        } else if(val === 'dieu_kien') {
+            openMilestone(val);
+        } else if(val === 'quy_che') {
+            document.getElementById('config-area-quy-che').classList.remove('hidden-view');
+            loadStudentPolicies();
+        } else if(val === 'vang_thi') {
+            document.getElementById('config-area-vang-thi').classList.remove('hidden-view');
+            loadAbsencePolicy();
+        } else if(val === 'quy_doi') {
+            openMilestone(val);
+        }
+        initIcons();
+    }
+    window.switchConfigType = switchConfigType;
+
+    async function loadAssessmentCourses() {
+        const select = document.getElementById('assess-course');
+        if (!select) return;
+        try {
+            const response = await fetch('/cvht/api/cau-hinh-danh-gia/');
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không tải được danh sách học phần.');
+            const selected = select.value;
+            select.replaceChildren(new Option('Chọn học phần', ''));
+            (data.hoc_phans || []).forEach(item => select.add(new Option(`${item.ma_hoc_phan} · ${item.ten_hoc_phan} (${item.so_tin_chi} TC)`, item.id)));
+            if (selected) select.value = selected;
+            if (select.value) await loadAssessmentConfig();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+
+    async function loadAssessmentConfig() {
+        const course = document.getElementById('assess-course')?.value;
+        const rule = document.getElementById('assess-rule')?.value.trim() || 'TT56/2026';
+        const body = document.getElementById('assess-config-rows');
+        if (!course || !body) return;
+        try {
+            const response = await fetch(`/cvht/api/cau-hinh-danh-gia/?hoc_phan=${encodeURIComponent(course)}&ma_quy_che_dao_tao=${encodeURIComponent(rule)}`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không tải được cấu hình.');
+            body.replaceChildren();
+            if (data.cau_hinh?.length) {
+                document.getElementById('assess-grade-type').value = data.cau_hinh[0].hinh_thuc_xep_loai || '';
+                document.getElementById('assess-is-thesis').value = data.cau_hinh[0].la_do_an_khoa_luan ? 'true' : 'false';
+                data.cau_hinh.forEach(item => addAssessmentConfigRow(item.ten_cot_diem, item.loai_diem, item.trong_so, item.danh_gia_tu_xa, item.thang_diem_toi_da, item.so_chu_so_thap_phan));
+            } else {
+                document.getElementById('assess-grade-type').value = '';
+                document.getElementById('assess-is-thesis').value = 'false';
+                addAssessmentConfigRow();
+            }
+            updateAssessmentSummary();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+
+    function addAssessmentConfigRow(name = '', kind = 'ThanhPhan', weight = '', remote = false, scoreMax = '10', precision = 2) {
+        const body = document.getElementById('assess-config-rows');
+        if (!body) return;
+        const row = document.createElement('tr');
+        row.className = 'border-b';
+        row.innerHTML = `<td class="p-2"><input class="assess-name border rounded p-2 w-full" maxlength="255" value="${escapeHtml(name)}" placeholder="Tên theo đề cương"></td><td class="p-2"><select class="assess-kind border rounded p-2"><option value="ThanhPhan">Điểm thành phần</option><option value="CuoiKy">Điểm thi cuối kỳ</option></select></td><td class="p-2"><input class="assess-weight border rounded p-2 w-24" type="number" min="0.01" max="100" step="0.01" value="${escapeHtml(weight)}"></td><td class="p-2"><input class="assess-score-max border rounded p-2 w-24" type="number" min="0.01" step="0.01" value="${escapeHtml(scoreMax)}"></td><td class="p-2"><input class="assess-precision border rounded p-2 w-16" type="number" min="0" max="4" step="1" value="${escapeHtml(precision)}"></td><td class="p-2"><select class="assess-remote border rounded p-2"><option value="false">Trực tiếp/không từ xa</option><option value="true">Từ xa</option></select></td><td class="p-2"><button type="button" class="text-red-700 font-bold" onclick="this.closest('tr').remove();updateAssessmentSummary()">Xóa</button></td>`;
+        row.querySelector('.assess-kind').value = kind;
+        row.querySelector('.assess-remote').value = remote ? 'true' : 'false';
+        const scoreMaxInput = row.querySelector('.assess-score-max');
+        const precisionInput = row.querySelector('.assess-precision');
+        const applyFinalExamScale = () => {
+            const isFinal = row.querySelector('.assess-kind').value === 'CuoiKy';
+            if (isFinal) { scoreMaxInput.value = '10'; precisionInput.value = '2'; }
+            scoreMaxInput.disabled = isFinal;
+            precisionInput.disabled = isFinal;
+        };
+        row.querySelector('.assess-kind').addEventListener('change', applyFinalExamScale);
+        applyFinalExamScale();
+        row.querySelectorAll('input,select').forEach(control => control.addEventListener('input', updateAssessmentSummary));
+        body.appendChild(row);
+        updateAssessmentSummary();
+    }
+
+    function updateAssessmentSummary() {
+        const rows = [...document.querySelectorAll('#assess-config-rows tr')];
+        const total = rows.reduce((sum, row) => sum + (Number(row.querySelector('.assess-weight')?.value) || 0), 0);
+        const finalRows = rows.filter(row => row.querySelector('.assess-kind')?.value === 'CuoiKy');
+        const finalWeight = finalRows.reduce((sum, row) => sum + (Number(row.querySelector('.assess-weight')?.value) || 0), 0);
+        const remoteWeight = rows.filter(row => row.querySelector('.assess-remote')?.value === 'true').reduce((sum, row) => sum + (Number(row.querySelector('.assess-weight')?.value) || 0), 0);
+        const label = document.getElementById('assess-config-summary');
+        if (label) label.textContent = `Số cột: ${rows.length} · Tổng trọng số: ${total.toFixed(2)}% · Cột cuối kỳ: ${finalRows.length} (trọng số ${finalWeight.toFixed(2)}%) · Trọng số từ xa: ${remoteWeight.toFixed(2)}%.`;
+    }
+
+    async function saveAssessmentConfig() {
+        const rows = [...document.querySelectorAll('#assess-config-rows tr')].map(row => ({
+            ten_cot_diem: row.querySelector('.assess-name')?.value.trim(),
+            loai_diem: row.querySelector('.assess-kind')?.value,
+            trong_so: row.querySelector('.assess-weight')?.value,
+            thang_diem_toi_da: row.querySelector('.assess-score-max')?.value,
+            so_chu_so_thap_phan: row.querySelector('.assess-precision')?.value,
+            danh_gia_tu_xa: row.querySelector('.assess-remote')?.value === 'true'
+        })).filter(row => row.ten_cot_diem);
+        const payload = {hoc_phan: document.getElementById('assess-course')?.value,
+                         ma_quy_che_dao_tao: document.getElementById('assess-rule')?.value.trim(),
+                         hinh_thuc_xep_loai: document.getElementById('assess-grade-type')?.value,
+                         la_do_an_khoa_luan: document.getElementById('assess-is-thesis')?.value === 'true',
+                         cau_hinh: rows};
+        try {
+            const response = await fetch('/cvht/api/cau-hinh-danh-gia/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify(payload)});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể lưu cấu hình.');
+            showGlobalToast('Đã lưu', `Đã lưu ${result.count} cột đánh giá.`);
+            await loadAssessmentConfig();
+        } catch (error) { showGlobalToast('Không thể lưu', error.message, 'error'); }
+    }
+    window.loadAssessmentCourses = loadAssessmentCourses;
+    window.loadAssessmentConfig = loadAssessmentConfig;
+    window.addAssessmentConfigRow = addAssessmentConfigRow;
+    window.updateAssessmentSummary = updateAssessmentSummary;
+    window.saveAssessmentConfig = saveAssessmentConfig;
+
+    async function loadStudentPolicies() {
+        const body = document.getElementById('student-policy-rows');
+        if (!body) return;
+        const query = document.getElementById('policy-search')?.value.trim() || '';
+        try {
+            const response = await fetch(`/cvht/api/sinh-vien/quy-che/?q=${encodeURIComponent(query)}`);
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không tải được danh sách sinh viên.');
+            body.innerHTML = data.length ? data.map(item => `<tr class="border-b"><td class="p-2 font-mono">${escapeHtml(item.ma_sinh_vien)}</td><td class="p-2">${escapeHtml(item.ho_ten)}</td><td class="p-2"><input type="number" min="1900" max="2200" data-policy-year="${escapeHtml(item.ma_sinh_vien)}" value="${escapeHtml(item.khoa_tuyen_sinh ?? '')}" class="border rounded p-1 w-24"></td><td class="p-2"><input maxlength="100" data-policy-rule="${escapeHtml(item.ma_sinh_vien)}" value="${escapeHtml(item.ma_quy_che_dao_tao)}" placeholder="Nhập theo hồ sơ đã xác nhận" class="border rounded p-1 w-full"></td></tr>`).join('') : '<tr><td colspan="4" class="p-5 text-center text-gray-400">Không có dữ liệu phù hợp.</td></tr>';
+        } catch (error) { body.innerHTML = `<tr><td colspan="4" class="p-5 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+    }
+
+    async function saveStudentPolicies() {
+        const rows = [...document.querySelectorAll('[data-policy-year]')].map(input => ({
+            ma_sinh_vien: input.dataset.policyYear, khoa_tuyen_sinh: input.value,
+            ma_quy_che_dao_tao: document.querySelector(`[data-policy-rule="${CSS.escape(input.dataset.policyYear)}"]`)?.value || ''
+        }));
+        if (!rows.length) return showGlobalToast('Thiếu dữ liệu', 'Tìm và tải danh sách sinh viên trước.', 'warning');
+        try {
+            const response = await fetch('/cvht/api/sinh-vien/quy-che/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({sinh_vien: rows})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể lưu dữ liệu.');
+            showGlobalToast('Đã lưu', `Đã cập nhật thông tin cho ${result.updated} sinh viên.`);
+            await loadStudentPolicies();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.loadStudentPolicies = loadStudentPolicies;
+    window.saveStudentPolicies = saveStudentPolicies;
+
+    function loadConfigNhapDiem() {
+        const namHoc = document.getElementById('config-nd-namhoc')?.value || '';
+        const hocKy = document.getElementById('config-nd-hocky')?.value || '';
+        const dotThi = document.getElementById('config-nd-dotthi')?.value || '';
+        if(!namHoc||!hocKy||!dotThi) return showGlobalToast('Thiếu dữ liệu','Cần kỳ thi có năm học, học kỳ và đợt thi.','warning');
+        const key = `${namHoc}_${hocKy}_${dotThi}`;
+
+        const cfg = systemConfigsData.nhapDiem?.[key];
+        const startEl = document.getElementById('config-nd-start');
+        const endEl = document.getElementById('config-nd-end');
+        const publishEl = document.getElementById('config-nd-publish');
+
+        const btnSave = document.getElementById('btn-save-nd');
+        const btnEdit = document.getElementById('btn-edit-nd');
+
+        if (cfg && cfg.start) {
+            startEl.value = cfg.start;
+            endEl.value = cfg.end;
+            publishEl.value = cfg.publish;
+
+            [startEl, endEl, publishEl].forEach(el => {
+                if (el) {
+                    el.setAttribute('disabled', 'true');
+                    el.classList.add('bg-gray-100', 'cursor-not-allowed');
+                }
+            });
+            if (btnSave) {
+                btnSave.classList.add('opacity-50', 'cursor-not-allowed');
+                btnSave.setAttribute('disabled', 'true');
+            }
+            if (btnEdit) btnEdit.classList.remove('hidden-view');
+        } else {
+            startEl.value = "";
+            endEl.value = "";
+            publishEl.value = "";
+
+            [startEl, endEl, publishEl].forEach(el => {
+                if (el) {
+                    el.removeAttribute('disabled');
+                    el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+                }
+            });
+            if (btnSave) {
+                btnSave.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnSave.removeAttribute('disabled');
+            }
+            if (btnEdit) btnEdit.classList.add('hidden-view');
+        }
+    }
+    window.loadConfigNhapDiem = loadConfigNhapDiem;
+
+    function loadConfigPhucKhao() {
+        const namHoc = document.getElementById('config-pk-namhoc')?.value || '';
+        const hocKy = document.getElementById('config-pk-hocky')?.value || '';
+        const dotThi = document.getElementById('config-pk-dotthi')?.value || '';
+        if(!namHoc||!hocKy||!dotThi) return showGlobalToast('Thiếu dữ liệu','Cần kỳ thi có năm học, học kỳ và đợt thi.','warning');
+        const key = `${namHoc}_${hocKy}_${dotThi}`;
+
+        const cfg = systemConfigsData.phucKhao?.[key];
+        const startEl = document.getElementById('config-pk-start');
+        const endEl = document.getElementById('config-pk-end');
+        const deadlineEl = document.getElementById('config-pk-deadline');
+
+        const btnSave = document.getElementById('btn-save-pk');
+        const btnEdit = document.getElementById('btn-edit-pk');
+
+        if (cfg && cfg.start) {
+            startEl.value = cfg.start;
+            endEl.value = cfg.end;
+            deadlineEl.value = cfg.deadline;
+
+            [startEl, endEl, deadlineEl].forEach(el => {
+                if (el) {
+                    el.setAttribute('disabled', 'true');
+                    el.classList.add('bg-gray-100', 'cursor-not-allowed');
+                }
+            });
+            if (btnSave) {
+                btnSave.classList.add('opacity-50', 'cursor-not-allowed');
+                btnSave.setAttribute('disabled', 'true');
+            }
+            if (btnEdit) btnEdit.classList.remove('hidden-view');
+        } else {
+            startEl.value = "";
+            endEl.value = "";
+            deadlineEl.value = "";
+
+            [startEl, endEl, deadlineEl].forEach(el => {
+                if (el) {
+                    el.removeAttribute('disabled');
+                    el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+                }
+            });
+            if (btnSave) {
+                btnSave.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnSave.removeAttribute('disabled');
+            }
+            if (btnEdit) btnEdit.classList.add('hidden-view');
+        }
+    }
+    window.loadConfigPhucKhao = loadConfigPhucKhao;
+
+    function validateNhapDiemDates() {
+        const start = document.getElementById('config-nd-start').value;
+        const end = document.getElementById('config-nd-end').value;
+        const publish = document.getElementById('config-nd-publish').value;
+
+        const errBox = document.getElementById('config-nd-error');
+        const btn = document.getElementById('btn-save-nd');
+
+        if (start && end && publish) {
+            if (new Date(start) >= new Date(end) || new Date(end) >= new Date(publish)) {
+                errBox.classList.remove('hidden-view');
+                btn.setAttribute('disabled', 'true');
+                btn.classList.add('opacity-50', 'cursor-not-allowed');
+                return false;
+            }
+        }
+        errBox.classList.add('hidden-view');
+        btn.removeAttribute('disabled');
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+        return true;
+    }
+
+    function validatePhucKhaoDates() {
+        const start = document.getElementById('config-pk-start').value;
+        const end = document.getElementById('config-pk-end').value;
+        const deadline = document.getElementById('config-pk-deadline').value;
+
+        const errBox = document.getElementById('config-pk-error');
+        const warnBox = document.getElementById('config-pk-warning');
+        const btn = document.getElementById('btn-save-pk');
+
+        errBox.classList.add('hidden-view');
+        warnBox.classList.add('hidden-view');
+        btn.removeAttribute('disabled');
+        btn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+        if (start && end) {
+            if (new Date(end) <= new Date(start)) {
+                errBox.classList.remove('hidden-view');
+                btn.setAttribute('disabled', 'true');
+                btn.classList.add('opacity-50', 'cursor-not-allowed');
+                return false;
+            }
+        }
+
+        if (end && deadline) {
+            const diffTime = Math.abs(new Date(deadline) - new Date(end));
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            if (diffDays > 7) {
+                warnBox.classList.remove('hidden-view');
+            }
+        }
+        return true;
+    }
+
+    async function saveConfigNhapDiem() {
+        const startEl = document.getElementById('config-nd-start');
+        const endEl = document.getElementById('config-nd-end');
+        const publishEl = document.getElementById('config-nd-publish');
+
+        if (!startEl?.value || !endEl?.value || !publishEl?.value) {
+            showGlobalToast("Cảnh báo", "Vui lòng nhập đầy đủ tất cả các mốc thời gian trước khi lưu cấu hình!", "error");
+            return;
+        }
+
+        if (!validateNhapDiemDates()) return;
+
+        const namHoc = document.getElementById('config-nd-namhoc')?.value || '';
+        const hocKy = document.getElementById('config-nd-hocky')?.value || '';
+        const dotThi = document.getElementById('config-nd-dotthi')?.value || '';
+        if(!namHoc||!hocKy||!dotThi) return showGlobalToast('Thiếu dữ liệu','Cần kỳ thi có năm học, học kỳ và đợt thi.','warning');
+        const key = `${namHoc}_${hocKy}_${dotThi}`;
+
+        if(!systemConfigsData.nhapDiem) systemConfigsData.nhapDiem = {};
+        const changes = {
+            start: startEl.value,
+            end: endEl.value,
+            publish: publishEl.value
+        };
+
+        // Lock inputs & toggle buttons
+        [startEl, endEl, publishEl].forEach(el => {
+            el.setAttribute('disabled', 'true');
+            el.classList.add('bg-gray-100', 'cursor-not-allowed');
+        });
+
+        const btnSave = document.getElementById('btn-save-nd');
+        const btnEdit = document.getElementById('btn-edit-nd');
+        if (btnSave) {
+            btnSave.classList.add('opacity-50', 'cursor-not-allowed');
+            btnSave.setAttribute('disabled', 'true');
+        }
+        if (btnEdit) btnEdit.classList.remove('hidden-view');
+
+        try {
+            const response = await fetch('/cvht/api/configs/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({
+                    systemConfigsData: { nhapDiem: {[key]: changes} }
+                })
+            });
+            if (!response.ok || response.redirected) throw new Error((await response.json().catch(()=>null))?.error || 'Không thể lưu cấu hình hệ thống.');
+            Object.assign(systemConfigsData.nhapDiem[key] ??= {}, changes);
+            showGlobalToast("Lưu cấu hình", `Đã lưu thành công & khóa chỉnh sửa cấu hình ${hocKy} (${namHoc} - ${dotThi}).`);
+        } catch (error) {
+            [startEl, endEl, publishEl].forEach(el => {
+                el.removeAttribute('disabled');
+                el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+            });
+            document.getElementById('btn-save-nd')?.removeAttribute('disabled');
+            document.getElementById('btn-edit-nd')?.classList.add('hidden-view');
+            showGlobalToast("Lỗi", error.message, "error");
+        }
+    }
+
+    function editConfigNhapDiem() {
+        const startEl = document.getElementById('config-nd-start');
+        const endEl = document.getElementById('config-nd-end');
+        const publishEl = document.getElementById('config-nd-publish');
+
+        [startEl, endEl, publishEl].forEach(el => {
+            if (el) {
+                el.removeAttribute('disabled');
+                el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+            }
+        });
+
+        const btnSave = document.getElementById('btn-save-nd');
+        const btnEdit = document.getElementById('btn-edit-nd');
+        if (btnSave) {
+            btnSave.classList.remove('opacity-50', 'cursor-not-allowed');
+            btnSave.removeAttribute('disabled');
+        }
+        if (btnEdit) btnEdit.classList.add('hidden-view');
+
+        showGlobalToast("Thông báo", "Đã mở khóa. Bạn có thể thay đổi mốc thời gian và bấm 'Lưu cấu hình'.");
+    }
+    window.editConfigNhapDiem = editConfigNhapDiem;
+
+    async function saveConfigPhucKhao() {
+        const startEl = document.getElementById('config-pk-start');
+        const endEl = document.getElementById('config-pk-end');
+        const deadlineEl = document.getElementById('config-pk-deadline');
+
+        if (!startEl?.value || !endEl?.value || !deadlineEl?.value) {
+            showGlobalToast("Cảnh báo", "Vui lòng nhập đầy đủ tất cả các mốc thời gian nhận đơn, khóa cổng và hạn chấm phúc khảo!", "error");
+            return;
+        }
+
+        if (!validatePhucKhaoDates()) return;
+
+        const namHoc = document.getElementById('config-pk-namhoc')?.value || '';
+        const hocKy = document.getElementById('config-pk-hocky')?.value || '';
+        const dotThi = document.getElementById('config-pk-dotthi')?.value || '';
+        if(!namHoc||!hocKy||!dotThi) return showGlobalToast('Thiếu dữ liệu','Cần kỳ thi có năm học, học kỳ và đợt thi.','warning');
+        const key = `${namHoc}_${hocKy}_${dotThi}`;
+
+        if(!systemConfigsData.phucKhao) systemConfigsData.phucKhao = {};
+        const changes = {
+            start: startEl.value,
+            end: endEl.value,
+            deadline: deadlineEl.value
+        };
+
+        // Lock inputs & toggle buttons
+        [startEl, endEl, deadlineEl].forEach(el => {
+            el.setAttribute('disabled', 'true');
+            el.classList.add('bg-gray-100', 'cursor-not-allowed');
+        });
+
+        const btnSave = document.getElementById('btn-save-pk');
+        const btnEdit = document.getElementById('btn-edit-pk');
+        if (btnSave) {
+            btnSave.classList.add('opacity-50', 'cursor-not-allowed');
+            btnSave.setAttribute('disabled', 'true');
+        }
+        if (btnEdit) btnEdit.classList.remove('hidden-view');
+
+        try {
+            const response = await fetch('/cvht/api/configs/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({
+                    systemConfigsData: { phucKhao: {[key]: changes} }
+                })
+            });
+            if (!response.ok || response.redirected) throw new Error((await response.json().catch(()=>null))?.error || 'Không thể lưu cấu hình hệ thống.');
+            Object.assign(systemConfigsData.phucKhao[key] ??= {}, changes);
+            showGlobalToast("Lưu cấu hình", `Đã lưu thành công & khóa chỉnh sửa cấu hình phúc khảo ${hocKy} (${namHoc} - ${dotThi}).`);
+        } catch (error) {
+            [startEl, endEl, deadlineEl].forEach(el => {
+                el.removeAttribute('disabled');
+                el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+            });
+            document.getElementById('btn-save-pk')?.removeAttribute('disabled');
+            document.getElementById('btn-edit-pk')?.classList.add('hidden-view');
+            showGlobalToast("Lỗi", error.message, "error");
+        }
+    }
+
+    function editConfigPhucKhao() {
+        const startEl = document.getElementById('config-pk-start');
+        const endEl = document.getElementById('config-pk-end');
+        const deadlineEl = document.getElementById('config-pk-deadline');
+
+        [startEl, endEl, deadlineEl].forEach(el => {
+            if (el) {
+                el.removeAttribute('disabled');
+                el.classList.remove('bg-gray-100', 'cursor-not-allowed');
+            }
+        });
+
+        const btnSave = document.getElementById('btn-save-pk');
+        const btnEdit = document.getElementById('btn-edit-pk');
+        if (btnSave) {
+            btnSave.classList.remove('opacity-50', 'cursor-not-allowed');
+            btnSave.removeAttribute('disabled');
+        }
+        if (btnEdit) btnEdit.classList.add('hidden-view');
+
+        showGlobalToast("Thông báo", "Đã mở khóa. Bạn có thể thay đổi mốc thời gian và bấm 'Lưu cấu hình'.");
+    }
+    window.editConfigPhucKhao = editConfigPhucKhao;
+
+    function renderLogs() {
+        const tbody=document.getElementById('dash-audit-logs-tbody');
+        document.getElementById('dash-log-count').textContent=auditLogsData.length+' sự kiện gần nhất';
+        document.getElementById('cv-subjects').textContent=subjectsData.length;
+        document.getElementById('cv-rooms').textContent=roomsData.length;
+        tbody.innerHTML=auditLogsData.map(log=>'<tr class="border-b">'+[log.timestamp,log.actor_name||log.actor,log.action,log.ip].map(v=>'<td class="p-3">'+escapeHtml(v||'—')+'</td>').join('')+'</tr>').join('') || '<tr><td colspan="4" class="p-4">Chưa có nhật ký.</td></tr>';
+    }
+    async function refreshLogs(){await loadStateFromServer();renderLogs()}
+
+    const catalogEl = key => document.getElementById('catalog-' + key);
+    const sourceUrl = '/cvht/api/nguon-du-lieu/';
+    const catalogUrl = name => `/cvht/api/danh-muc/${encodeURIComponent(name)}/`;
+    const catalogLabels = {
+        ma_khoa:'Mã khoa',ten_khoa:'Tên khoa',khoa:'Mã khoa',ma_bo_mon:'Mã bộ môn',bo_mon:'Mã bộ môn',
+        ten_bo_mon:'Tên bộ môn',ma_lop:'Mã lớp',ten_lop:'Tên lớp',nganh:'Ngành',ma_sinh_vien:'Mã sinh viên',
+        ho_ten:'Họ tên',lop_hanh_chinh:'Mã lớp hành chính',ma_giang_vien:'Mã giảng viên',sdt:'Điện thoại',
+        ma_nhan_vien:'Mã nhân viên',don_vi:'Đơn vị',ma_hoc_phan:'Mã học phần',ten_hoc_phan:'Tên học phần',
+        so_tin_chi:'Số tín chỉ',ma_lop_hp:'Mã lớp học phần',hoc_phan:'Mã học phần',nam_hoc:'Năm học',
+        hoc_ky:'Học kỳ',giang_vien:'Mã giảng viên',ma_phong:'Mã phòng',ten_phong:'Tên phòng',
+        loai_phong:'Loại phòng',suc_chua:'Sức chứa',vi_tri:'Vị trí',lop_hp:'Mã lớp học phần',
+        sinh_vien:'Mã sinh viên',is_eligible:'Đủ điều kiện dự thi',reason:'Lý do thay đổi',mode:'Nguồn dữ liệu'
+    };
+    const sourceNames = {LOCAL:'Nội bộ',HYBRID:'Kết hợp',MIS:'Chỉ MIS'};
+    const operationNames = {DISMISS:'Giữ dữ liệu hiện tại',IMPORT:'Nhập Excel',CONFIG:'Đổi nguồn',REJECT:'Từ chối',CREATE:'Thêm',UPDATE:'Sửa',LINK:'Liên kết'};
+    let catalogConfig, catalogRequest = 0, catalogAction;
+    const selectedCatalog = () => catalogConfig?.catalogs.find(c=>c.catalog===catalogEl('select').value);
+    const catalogTime = value => value ? new Date(value).toLocaleString('vi-VN') : '—';
+
+    function clearCatalogRows() {
+        for (const id of ['head','rows','log']) catalogEl(id).replaceChildren();
+        for (const id of ['prev','next']) catalogEl(id).disabled = true;
+        catalogEl('page').textContent = 'Đang tải…';
+    }
+
+    async function renderDanhMuc() {
+        window.refreshOpenReadiness?.();
+        const request = ++catalogRequest;
+        const select = catalogEl('select');
+        const previous = select.value;
+        catalogConfig = null;
+        catalogEl('mis').hidden = true;
+        resetMisPanel();
+        catalogEl('issues').hidden = true;
+        clearCatalogRows();
+        catalogEl('template').hidden = true;
+        catalogEl('export').disabled = catalogEl('import').disabled = true;
+        select.disabled = catalogEl('settings').disabled = catalogEl('add').disabled = true;
+        catalogEl('summary').textContent = '';
+        catalogEl('connection').textContent = 'Đang tải cấu hình nguồn…';
+        try {
+            const data = await portalData(sourceUrl);
+            if (request !== catalogRequest) return;
+            catalogConfig = data;
+            const issues = data.issues;
+            const warnings = [
+                [issues.missing_enrollments, 'lớp chưa có đăng ký'],
+                [issues.missing_lecturer, 'lớp chưa gán giảng viên'],
+                [issues.missing_capacity, 'phòng chưa khai báo sức chứa']
+            ].filter(([n])=>n>0).map(([n,text])=>n+' '+text);
+            catalogEl('issues').hidden = !warnings.length;
+            catalogEl('issues').textContent = 'Cần đối chiếu · ' + warnings.join(' · ');
+            select.replaceChildren(...data.catalogs.map(c=>new Option(c.label + (c.conflicts ? ' · ' + c.conflicts + ' chờ xử lý' : ''),c.catalog)));
+            if (data.catalogs.some(c=>c.catalog===previous)) select.value = previous;
+            select.disabled = false;
+            catalogEl('connection').textContent = data.configured
+                ? 'Đã cấu hình khóa nhận MIS. Kiểm tra lần đồng bộ gần nhất của từng danh mục.'
+                : 'Chưa cấu hình khóa nhận MIS. Dữ liệu nội bộ vẫn sử dụng được.';
+            switchCatalog();
+        } catch (error) {
+            if (request !== catalogRequest) return;
+            catalogEl('connection').textContent = error.message;
+            catalogEl('page').textContent = 'Không tải được danh mục.';
+        }
+    }
+
+    let misRequest = 0, previewRequest = 0;
+    function clearMisPreview() {
+        previewRequest++;
+        catalogEl('report').textContent = '';
+    }
+    function resetMisPanel() {
+        misRequest++;
+        catalogEl('mis').open = false;
+        catalogEl('filter').value = 'OPEN';
+        catalogEl('conflicts').replaceChildren();
+        catalogEl('json').value = '';
+        clearMisPreview();
+    }
+    function postMis(path, body) {
+        return portalData(catalogUrl(selectedCatalog().catalog) + path, {
+            method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+            body:JSON.stringify(body)
+        });
+    }
+    async function previewMis() {
+        const seq = ++previewRequest, out = catalogEl('report');
+        out.textContent = 'Đang kiểm tra…';
+        try {
+            const result = await postMis('mis-preview/', JSON.parse(catalogEl('json').value));
+            if (seq !== previewRequest) return;
+            const actions = {...operationNames, UNCHANGED:'Không thay đổi'};
+            out.textContent = [result.invalid + ' dòng lỗi · Chưa ghi dữ liệu',
+                ...result.rows.map(r=>'Dòng ' + r.row + ' · ' + (r.error || actions[r.operation]))].join('\n');
+        } catch (error) {
+            if (seq === previewRequest) out.textContent = error instanceof SyntaxError ? 'JSON không hợp lệ.' : error.message;
+        }
+    }
+    async function loadMisConflicts(page) {
+        const c = selectedCatalog();
+        if (!c) return;
+        const seq = ++misRequest, status = catalogEl('filter').value, out = catalogEl('conflicts');
+        out.textContent = 'Đang tải…';
+        function append(parent, tag, text, style='') {
+            const el = document.createElement(tag);
+            el.textContent = text;
+            el.className = style;
+            parent.appendChild(el);
+            return el;
+        }
+        const buttonStyle = 'border rounded px-3 py-2 bg-white font-semibold text-blue-900';
+        try {
+            const data = await portalData(catalogUrl(c.catalog)+'conflicts/?'+new URLSearchParams({status,page}));
+            if (seq !== misRequest) return;
+            if (status === 'OPEN') {
+                c.conflicts = data.total;
+                catalogEl('pending').textContent = data.total + ' xung đột chờ xử lý';
+                catalogEl('select').selectedOptions[0].textContent = c.label + (data.total ? ' · ' + data.total + ' chờ xử lý' : '');
+            }
+            out.textContent = data.total ? '' : 'Không có hồ sơ ở trạng thái này.';
+            for (const row of data.rows) {
+                const card = append(out,'div','','bg-white border rounded p-3 space-y-2 break-words');
+                card.style.overflowWrap = 'anywhere';
+                append(card,'p',row.external_id + ' · v' + row.revision + ' · ' + catalogTime(row.created_at),'font-semibold');
+                append(card,'p',row.issue,'text-amber-900');
+                append(card,'p','Hiện tại → MIS đề xuất','text-xs text-slate-600');
+                for (const [key,value] of Object.entries(row.proposed)) {
+                    const show = v => typeof v === 'boolean' ? (v?'Có':'Không') : (v ?? '—');
+                    append(card,'p',(catalogLabels[key] || key)+' · '+show(row.current?.[key])+' → '+show(value));
+                }
+                if (status !== 'OPEN') {
+                    append(card,'p',[row.actor, catalogTime(row.handled_at), row.reason].filter(Boolean).join(' · '));
+                    continue;
+                }
+                const form = append(card,'form','','flex flex-wrap gap-2');
+                const reason = append(form,'input','','min-w-0 flex-1 rounded border p-2');
+                reason.placeholder = 'Lý do giữ dữ liệu hiện tại';
+                reason.setAttribute('aria-label',reason.placeholder);
+                reason.required = true;
+                reason.maxLength = 500;
+                const save = append(form,'button','Giữ dữ liệu và đóng hồ sơ',buttonStyle);
+                const message = append(card,'p','','text-red-700');
+                form.onsubmit = async event => {
+                    event.preventDefault();
+                    save.disabled = true;
+                    try {
+                        await postMis('conflicts/',{id:row.id,version:row.version,reason:reason.value});
+                        if (seq !== misRequest) return;
+                        showGlobalToast(c.label,'Đã giữ dữ liệu hiện tại.', 'success');
+                        await Promise.all([loadMisConflicts(page),loadCatalogPage(1)]);
+                    } catch (error) { message.textContent = error.message; save.disabled = false; }
+                };
+            }
+            if (data.pages > 1) {
+                const nav = append(out,'div','','flex gap-2 items-center');
+                if (data.page > 1) append(nav,'button','Trước',buttonStyle).onclick=()=>loadMisConflicts(data.page-1);
+                append(nav,'span',data.page+' / '+data.pages);
+                if (data.page < data.pages) append(nav,'button','Sau',buttonStyle).onclick=()=>loadMisConflicts(data.page+1);
+            }
+        } catch (error) { if (seq === misRequest) out.textContent = error.message; }
+    }
+
+    function switchCatalog(query = "") {
+        const c = selectedCatalog();
+        if (!c) return;
+        resetMisPanel();
+        catalogEl('mis').hidden = false;
+        catalogEl('pending').textContent = c.conflicts + ' xung đột chờ xử lý';
+        catalogEl('search').value = query;
+        catalogEl('settings').disabled = false;
+        catalogEl('export').disabled = c.mode === 'MIS' || c.total === c.linked;
+        catalogEl('template').href = excelUrl(c.catalog);
+        catalogEl('template').hidden = false;
+        catalogEl('import').disabled = catalogEl('add').disabled = c.mode === 'MIS';
+        catalogEl('summary').textContent = [sourceNames[c.mode], c.total + ' bản ghi', c.linked + ' đã liên kết MIS',
+            'Đồng bộ gần nhất ' + catalogTime(c.last_sync)].join(' · ');
+        loadCatalogPage(1);
+    }
+
+    async function loadCatalogPage(page, query = catalogEl('search').value.trim()) {
+        const c = selectedCatalog();
+        if (!c) return;
+        const seq = ++catalogRequest;
+        clearCatalogRows();
+        try {
+            const result = await portalData(catalogUrl(c.catalog) + '?' + new URLSearchParams({page,q:query}));
+            if (seq !== catalogRequest) return;
+            for (const text of [...c.fields.map(f=>catalogLabels[f.name]),'Nguồn','ID MIS','Đồng bộ lần cuối','Thao tác']) {
+                const th = document.createElement('th');
+                th.className = 'p-3';
+                th.textContent = text;
+                catalogEl('head').append(th);
+            }
+            for (const item of result.rows) {
+                const row = catalogEl('rows').insertRow();
+                for (const value of [...c.fields.map(f=>item.data[f.name]),item.source,item.external_id,catalogTime(item.last_sync)]) {
+                    const cell = row.insertCell();
+                    cell.className = 'p-3';
+                    cell.textContent = typeof value==='boolean' ? (value?'Có':'Không') : value ?? '—';
+                }
+                const action = row.insertCell();
+                if (c.mode === 'MIS' || item.external_id) action.textContent='Chỉ đọc';
+                else {
+                    const edit = document.createElement('button');
+                    edit.className='font-semibold text-blue-800 px-3 py-2';
+                    edit.textContent='Chỉnh sửa';
+                    edit.onclick=()=>openCatalogEditor(item);
+                    action.append(edit);
+                }
+            }
+            catalogEl('page').textContent = result.total
+                ? result.total + ' bản ghi · Trang ' + result.page + '/' + result.pages : 'Không có bản ghi phù hợp.';
+            catalogEl('prev').disabled = result.page <= 1;
+            catalogEl('next').disabled = result.page >= result.pages;
+            catalogEl('prev').onclick = ()=>loadCatalogPage(result.page-1,query);
+            catalogEl('next').onclick = ()=>loadCatalogPage(result.page+1,query);
+            catalogEl('log').textContent = result.logs.length ? '' : 'Chưa ghi nhận thay đổi.';
+            for (const log of result.logs) {
+                const li = document.createElement('li');
+                li.className = 'py-2 break-words' + (log.operation==='REJECT'?' text-red-800':'');
+                li.textContent = [catalogTime(log.created_at),log.actor__username || log.source,
+                    operationNames[log.operation],log.record_key,log.detail].filter(Boolean).join(' · ');
+                catalogEl('log').append(li);
+            }
+        } catch (error) {
+            if (seq === catalogRequest) catalogEl('page').textContent = error.message;
+        }
+    }
+
+    function catalogInput(field, value, locked=false) {
+        const label = document.createElement('label');
+        label.className = 'block text-xs font-semibold';
+        label.textContent = catalogLabels[field.name] + (field.required ? ' *' : '');
+        const choices = field.name === 'mode' ? sourceNames : field.type==='boolean' ? {'':'Chọn trạng thái',true:'Có',false:'Không'} : null;
+        const control = document.createElement(choices?'select':'input');
+        if (choices) {
+            for (const [key,text] of Object.entries(choices)) {
+                const option = new Option(text,key);
+                option.disabled = field.name==='mode' && key!=='LOCAL' && !catalogConfig.configured;
+                control.add(option);
+            }
+        } else if (field.type === 'integer') {
+            control.type='number';
+            control.min=1;
+        } else control.maxLength=field.max_length || 50;
+        control.name=field.name;
+        control.required=!!field.required;
+        control.disabled=locked;
+        control.value=value ?? '';
+        control.className='block w-full mt-1 border rounded p-2 text-sm font-normal disabled:bg-gray-100';
+        label.append(control);
+        catalogEl('inputs').append(label);
+    }
+
+    function showCatalogForm(action,title) {
+        catalogAction = action;
+        catalogEl('title').textContent=title + ' · ' + selectedCatalog().label;
+        catalogEl('error').textContent='';
+        if (action!=='create') catalogInput({name:'reason',required:true,max_length:500});
+        else if (selectedCatalog().catalog==='dang-ky') {
+            catalogInput({name:'reason',max_length:500});
+            catalogEl('inputs').append('Với lớp đã xếp lịch, ghi nguồn đối chiếu và lý do bổ sung. Danh sách thi đã lập sẽ được giữ nguyên.');
+        }
+        catalogEl('editor').showModal();
+    }
+
+    function openSourceSettings() {
+        catalogEl('inputs').textContent='Nội bộ cho phép nhập tại đây. Kết hợp nhận thêm dữ liệu MIS. Chỉ MIS khóa nhập thủ công. Bản ghi đã liên kết luôn chỉ đọc. Đổi nguồn không xóa dữ liệu.';
+        catalogInput({name:'mode',required:true},selectedCatalog().mode);
+        showCatalogForm('config','Cấu hình nguồn');
+    }
+
+    function openCatalogEditor(item=null) {
+        catalogEl('inputs').replaceChildren();
+        for (const f of selectedCatalog().fields) catalogInput(f,item?.data[f.name],!!item && f.key);
+        showCatalogForm(item?'update':'create',item?'Chỉnh sửa':'Thêm bản ghi');
+    }
+
+    async function saveCatalogForm() {
+        const c = selectedCatalog();
+        const inputs = catalogEl('form').elements;
+        const reason = inputs.namedItem('reason')?.value.trim() || '';
+        const config = catalogAction==='config';
+        const body = config ? {catalog:c.catalog, previous:c.mode, mode:inputs.namedItem('mode').value, reason}
+            : {operation:catalogAction, reason, data:{}};
+        if (!config) for (const f of c.fields) {
+            const value = inputs.namedItem(f.name).value.trim();
+            body.data[f.name] = f.type==='boolean' ? value==='true' : f.type==='integer' ? Number(value) : value || null;
+        }
+        const button = catalogEl('save');
+        if (button.disabled) return;
+        button.disabled=true;
+        catalogEl('error').textContent='';
+        try {
+            const result = await portalData(config?sourceUrl:catalogUrl(c.catalog),{
+                method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                body:JSON.stringify(body)
+            });
+            catalogEl('editor').close();
+            showGlobalToast(c.label, result.operation==='UNCHANGED'?'Không có thay đổi.':'Đã lưu thay đổi.', 'success');
+            await Promise.all([renderDanhMuc(),loadStateFromServer()]);
+        } catch (error) {
+            catalogEl('error').textContent=error.message;
+        } finally { button.disabled=false; }
+    }
+
+    function populateConfigSubjects() {
+        const ndSelect = document.getElementById('config-nd-subject');
+        const pkSelect = document.getElementById('config-pk-subject');
+        if (ndSelect && pkSelect) {
+            const valNd = ndSelect.value;
+            const valPk = pkSelect.value;
+            ndSelect.innerHTML = '';
+            pkSelect.innerHTML = '';
+            subjectsData.forEach(sub => {
+                ndSelect.innerHTML += `<option value="${sub.code}">${sub.name} (${sub.code})</option>`;
+                pkSelect.innerHTML += `<option value="${sub.code}">${sub.name} (${sub.code})</option>`;
+            });
+            if (valNd && subjectsData.some(s => s.code === valNd)) ndSelect.value = valNd;
+            if (valPk && subjectsData.some(s => s.code === valPk)) pkSelect.value = valPk;
+        }
+    }
+
+
+
+    async function loadAbsencePolicy() {
+        try {
+            const response = await fetch('/cvht/api/config/vang-thi/');
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không tải được cấu hình hạn hồ sơ.');
+            document.getElementById('absence-before-days').value = data.before_calendardays;
+            document.getElementById('absence-after-days').value = data.after_workdays;
+            absenceHolidayData = data.holidays || [];
+            const holidayBody = document.getElementById('absence-holiday-rows');
+            holidayBody.innerHTML = absenceHolidayData.length ? absenceHolidayData.map(item => `<tr class="border-b"><td class="p-2">${escapeHtml(item.ngay)}</td><td class="p-2">${escapeHtml(item.ten_ngay_nghi)}</td><td class="p-2">${item.can_cu ? `<a class="text-blue-700 underline" href="${escapeHtml(item.can_cu)}" target="_blank" rel="noopener">Mở căn cứ</a>` : 'Chưa có URL'}</td><td class="p-2"><button onclick="deleteAbsenceHoliday(${Number(item.id)})" class="text-red-700 underline">Xóa</button><button onclick="editAbsenceHoliday(${Number(item.id)})" class="text-blue-700 underline ml-2">Sửa</button></td></tr>`).join('') : '<tr><td colspan="4" class="p-3 text-gray-500">Chưa cấu hình ngày nghỉ; hạn đang chỉ loại trừ cuối tuần.</td></tr>';
+            const caseBody = document.getElementById('absence-deadline-rows');
+            caseBody.innerHTML = data.ho_so_cho_dieu_chinh.length ? data.ho_so_cho_dieu_chinh.map(item => `<tr class="border-b"><td class="p-2">${escapeHtml(item.id)} · ${escapeHtml(item.ma_sinh_vien)} ${escapeHtml(item.ho_ten)}</td><td class="p-2">${escapeHtml(item.ma_lich_thi)}</td><td class="p-2">${escapeHtml(item.han_nop_ho_so || '—')}${item.da_dieu_chinh ? '<br><span class="text-amber-700">Đã chỉnh tay</span>' : ''}</td><td class="p-2"><input type="date" data-absence-deadline="${Number(item.id)}" value="${escapeHtml(item.han_nop_ho_so)}" class="border rounded p-1"></td><td class="p-2"><input data-absence-deadline-reason="${Number(item.id)}" class="border rounded p-1 w-48" value="${escapeHtml(item.ly_do_dieu_chinh || '')}" placeholder="Lý do bắt buộc"></td><td class="p-2"><button onclick="saveAbsenceDeadline(${Number(item.id)},false)" class="bg-blue-800 text-white rounded px-2 py-1">Cập nhật</button><button onclick="saveAbsenceDeadline(${Number(item.id)},true)" class="border rounded px-2 py-1 ml-1">Dùng hạn tự tính</button></td></tr>`).join('') : '<tr><td colspan="6" class="p-3 text-gray-500">Không có hồ sơ đột xuất đang chờ xét.</td></tr>';
+        } catch (error) { showGlobalToast('Lỗi cấu hình', error.message, 'error'); }
+    }
+
+    async function saveAbsencePolicy() {
+        const payload = {
+            before_calendardays: document.getElementById('absence-before-days').value,
+            after_workdays: document.getElementById('absence-after-days').value,
+        };
+        try {
+            const response = await fetch('/cvht/api/config/vang-thi/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify(payload)});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không lưu được chính sách.');
+            showGlobalToast('Đã lưu', 'Mốc mặc định mới sẽ áp dụng cho hồ sơ tạo sau thời điểm này.');
+            await loadAbsencePolicy();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+
+    async function saveHoliday(id = null) {
+        id = id || document.getElementById('holiday-edit-id').value || null;
+        const payload = {
+            ngay: document.getElementById('holiday-date').value,
+            ten_ngay_nghi: document.getElementById('holiday-name').value.trim(),
+            can_cu: document.getElementById('holiday-source').value.trim(),
+        };
+        if (id) payload.id = id;
+        try {
+            const response = await fetch('/cvht/api/config/ngay-nghi/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify(payload)});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không lưu được ngày nghỉ.');
+            document.getElementById('holiday-date').value = '';
+            document.getElementById('holiday-name').value = '';
+            document.getElementById('holiday-source').value = '';
+            document.getElementById('holiday-edit-id').value = '';
+            const button = document.querySelector('#config-area-vang-thi button[onclick="saveHoliday()"]');
+            if (button) button.textContent = 'THÊM / CẬP NHẬT';
+            showGlobalToast('Đã lưu', 'Lịch nghỉ đã được cập nhật. Hạn của hồ sơ đã tạo không tự đổi.');
+            await loadAbsencePolicy();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    function editAbsenceHoliday(id) {
+        const item = absenceHolidayData.find(row => Number(row.id) === Number(id));
+        if (!item) return;
+        document.getElementById('holiday-edit-id').value = id;
+        document.getElementById('holiday-date').value = item.ngay;
+        document.getElementById('holiday-name').value = item.ten_ngay_nghi;
+        document.getElementById('holiday-source').value = item.can_cu;
+        const button = document.querySelector('#config-area-vang-thi button[onclick="saveHoliday()"]');
+        if (button) button.textContent = 'LƯU THAY ĐỔI';
+    }
+    async function deleteAbsenceHoliday(id) {
+        if (!await askAction('Xóa ngày nghỉ này khỏi lịch tính hạn?')) return;
+        try {
+            const response = await fetch('/cvht/api/config/ngay-nghi/', {method: 'DELETE', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({id})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không xóa được ngày nghỉ.');
+            await loadAbsencePolicy();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    async function saveAbsenceDeadline(id, reset) {
+        const date = reset ? '' : document.querySelector(`[data-absence-deadline="${id}"]`)?.value || '';
+        const reason = document.querySelector(`[data-absence-deadline-reason="${id}"]`)?.value.trim() || '';
+        try {
+            const response = await fetch(`/cvht/api/ho-so-vang-thi/${id}/han/`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({han_nop_ho_so: date, ly_do: reason || (reset ? 'Khôi phục hạn theo cấu hình hiện hành.' : '')})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không điều chỉnh được hạn.');
+            showGlobalToast('Đã cập nhật', `Hạn mới: ${result.han_nop_ho_so}`);
+            await loadAbsencePolicy();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.loadAbsencePolicy = loadAbsencePolicy;
+    window.saveAbsencePolicy = saveAbsencePolicy;
+    window.saveHoliday = saveHoliday;
+    window.editAbsenceHoliday = editAbsenceHoliday;
+    window.deleteAbsenceHoliday = deleteAbsenceHoliday;
+    window.saveAbsenceDeadline = saveAbsenceDeadline;
+</script>

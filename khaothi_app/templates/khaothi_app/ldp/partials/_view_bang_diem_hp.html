@@ -1,0 +1,27 @@
+<section id="view-bang-diem-hp" class="view-section hidden-view animate-fade-in h-full flex flex-col gap-4">
+    <div class="border-b pb-3"><h2 class="text-xl font-bold text-blue-900">Phê duyệt điểm tổng kết học phần</h2><p class="text-xs text-gray-600 mt-1">Điểm được tổng hợp từ các cột theo cấu hình, lưu snapshot công thức và chờ Lãnh đạo phòng phê duyệt.</p></div>
+    {% include 'khaothi_app/_shared/_results.html' with result_role='ldp' %}
+    {% include 'khaothi_app/_shared/_eligibility.html' with admission_role='ldp' %}
+    <details id="component-reviews" class="bg-white border rounded-lg shadow-sm p-4 text-xs">
+        <summary class="cursor-pointer font-bold text-blue-900">Yêu cầu mở khóa điểm thành phần · <span id="component-count">Đang tải…</span></summary>
+        <div id="component-requests" class="space-y-3 mt-3" aria-live="polite"></div>
+    </details>
+    <div class="bg-white border rounded-lg shadow-sm p-4 space-y-2 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+            <label class="font-semibold">Năm học và học kỳ
+                <select id="grade-term" class="border rounded p-2 ml-1" onchange="renderGradeProgress()"><option value="">Tất cả</option></select>
+            </label>
+            <span id="grade-progress" role="status" class="text-blue-900 font-semibold"></span>
+        </div>
+        <details><summary class="cursor-pointer font-bold text-blue-900">Đối chiếu tiến độ theo lớp</summary>
+            <p class="my-2 text-gray-600">Tính theo lượt ghi danh. Cột đủ điều kiện lấy từ danh sách chốt hoặc đăng ký khi chưa bật xét duyệt. Duyệt đủ điểm không tự đóng học kỳ.</p>
+            <div class="overflow-auto" style="max-height:260px"><table class="w-full text-left text-xs">
+                <thead class="bg-gray-100"><tr><th class="p-2">Lớp / học phần</th><th>Năm học / HK</th><th>Ghi danh</th><th>Đủ điều kiện thi</th><th>Chưa tổng hợp</th><th>Cần tính lại</th><th>Chờ duyệt</th><th>Đã duyệt</th><th>Điểm ngoài danh sách</th></tr></thead>
+                <tbody id="grade-progress-rows"></tbody>
+            </table></div>
+        </details>
+        {% include 'khaothi_app/ldp/partials/_semester.html' %}
+    </div>
+    <div class="flex flex-wrap gap-2"><input id="course-grade-password" type="password" class="border rounded p-2 text-xs w-72 max-w-full" autocomplete="current-password" placeholder="Mật khẩu xác nhận phê duyệt"><button onclick="loadCourseGradeApprovals()" class="border rounded px-3 text-xs font-bold">TẢI LẠI</button></div>
+    <div class="bg-white border rounded-lg shadow-sm p-5 overflow-auto"><table class="w-full text-left text-xs"><thead class="bg-gray-100"><tr><th class="p-2">Lớp / học phần</th><th class="p-2">Sinh viên</th><th class="p-2">Điểm tổng</th><th class="p-2">Xếp loại</th><th class="p-2">Công thức lưu</th><th class="p-2">Quy chế / trạng thái</th><th class="p-2">Thao tác</th></tr></thead><tbody id="course-grade-approvals"><tr><td colspan="7" class="p-5 text-center text-gray-400">Đang tải...</td></tr></tbody></table></div>
+</section>

@@ -1,0 +1,94 @@
+<div class="border-t pt-3 space-y-3" id="semester-dashboard">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-blue-900">Hoàn tất học kỳ</h3>
+        <span id="semester-state" role="status" class="rounded bg-blue-50 text-blue-900 font-semibold px-3 py-2">Chọn năm học và học kỳ để đối soát</span>
+    </div>
+    <div id="semester-data" class="space-y-3"></div>
+    <div id="semester-error" role="alert" class="text-red-700"></div>
+</div>
+<script>
+(()=>{
+    const url='/ldp/api/hoan-tat-hoc-ky/', el=id=>document.getElementById('semester-'+id);
+    const esc=v=>escapeHtml(String(v??'')), time=v=>new Date(v).toLocaleString('vi-VN');
+    const content=el('data'), state=el('state');
+    let seq=0;
+    function card(label,n,d){
+        const rate=d?(n*100/d).toLocaleString('vi-VN',{maximumFractionDigits:2})+'%':'—';
+        return '<div class="bg-gray-50 border rounded p-3"><p class="font-semibold">'+label+'</p><div class="text-lg font-bold text-blue-900">'+rate+'</div>'+n+' / '+d+'</div>';
+    }
+    function issues(label,rows,style){
+        const counts=new Map();
+        for(const line of rows){
+            const key=line.split(' · ').pop();
+            counts.set(key,(counts.get(key)||0)+1);
+        }
+        const options=Array.from(counts,([k,n])=>'<option value="'+esc(k)+'">'+esc(k)+' ('+n+')</option>').join('');
+        return '<details data-issues class="border rounded p-2 '+style+'"><summary class="cursor-pointer font-semibold">'+label+' ('+rows.length+')</summary>'+
+            '<div class="flex flex-wrap gap-2 mt-2 text-gray-800"><select aria-label="Loại vướng mắc" class="border rounded p-2 max-w-full"><option value="">Tất cả loại</option>'+options+'</select>'+
+            '<input type="search" aria-label="Tìm hồ sơ" class="border rounded p-2" placeholder="Lớp, mã SV hoặc mã đơn"><span class="self-center" role="status"></span></div>'+
+            '<ul class="mt-2 space-y-1 overflow-auto" style="max-height:180px"></ul></details>';
+    }
+    function bindIssues(panel,rows){
+        const input=panel.querySelector('input'), select=panel.querySelector('select');
+        function filter(){
+            const q=input.value.trim().toLowerCase();
+            const matches=rows.filter(line=>(!select.value||line.split(' · ').pop()===select.value)&&line.toLowerCase().includes(q));
+            panel.querySelector('span').textContent=matches.length+' / '+rows.length+' mục';
+            panel.querySelector('ul').innerHTML=matches.map(line=>'<li>'+esc(line)+'</li>').join('');
+        }
+        input.oninput=select.onchange=filter;
+        filter();
+    }
+    async function download(id){
+        try{
+            const data=await portalData(url+'?archive='+id,{cache:'no-store'});
+            const a=document.createElement('a');
+            a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+            a.download='HocKy-'+id+'.json'; a.click();
+            setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+        }catch(e){el('error').textContent=e.message}
+    }
+    async function load(selected){
+        const ticket=++seq;
+        content.replaceChildren();el('error').textContent='';
+        if(!selected){state.textContent='Chọn năm học và học kỳ để đối soát';return}
+        const [year,term]=JSON.parse(selected);
+        state.textContent='Đang đối soát…';
+        try{
+            const data=await portalData(url+'?'+new URLSearchParams({year,term}),{cache:'no-store'});
+            if(ticket!==seq)return;
+            const s=data.stats, graded=s.passed+s.failed;
+            const action=data.closed?'Mở lại học kỳ':'Đóng và lưu trữ học kỳ';
+            state.textContent=data.closed?'Đã đóng · Bản lưu #'+data.closed:data.blocks.length?'Đang mở · Còn hồ sơ cần xử lý':'Đang mở · Có thể đóng';
+            content.innerHTML='<div class="grid grid-cols-2 lg:grid-cols-5 gap-2">'+
+                card('Đã duyệt',s.approved,s.enrolled)+card('Đạt',s.passed,graded)+card('Không đạt',s.failed,graded)+
+                card('Vắng thi',s.absent,s.marked)+card('Phúc khảo',s.appealed,s.enrolled)+'</div>'+
+                '<p class="text-gray-600 leading-relaxed">Đạt và không đạt tính trên điểm đã duyệt có xếp loại. Vắng thi tính trên lượt đã điểm danh. Phúc khảo tính trên lượt ghi danh có đơn, mỗi sinh viên trong một lớp tính một lần. Dấu — nghĩa là chưa có mẫu số.</p>'+
+                '<p>'+s.classes+' lớp · '+s.unclassified+' chưa phân loại · '+s.applications+' đơn phúc khảo · '+s.published+' kết quả đã công bố'+(data.closed?' tại thời điểm đóng.':'')+'</p>'+
+                (data.blocks.length?issues('Cần xử lý trước khi đóng',data.blocks,'text-red-700'):'')+
+                (data.warnings.length?issues('Cần đối chiếu',data.warnings,'text-amber-800'):'')+
+                '<div class="flex flex-wrap gap-2"><input id="semester-note" maxlength="500" aria-label="Ghi chú học kỳ" class="border p-2 rounded flex-1 min-w-0" placeholder="'+(data.closed?'Lý do mở lại':'Ghi chú đối soát và giải trình cảnh báo')+'"><button id="semester-action" class="bg-indigo-700 text-white rounded font-semibold px-3 py-2 disabled:opacity-50" '+(data.blocks.length&&!data.closed?'disabled':'')+'>'+action+'</button></div>'+
+                (data.history.length?'<h4 class="font-semibold text-blue-900">Lịch sử lưu trữ</h4>':'')+
+                data.history.map(h=>'<div class="border-t pt-2 break-words"><button class="text-indigo-700 font-semibold underline" data-archive="'+h.id+'">Tải bản lưu #'+h.id+' (JSON)</button> · '+time(h.closed)+' · '+esc(h.actor)+' · '+esc(h.note)+(h.reopened?'<p>Mở lại '+time(h.reopened)+' · '+esc(h.by)+' · '+esc(h.reason)+'</p>':'')+'</div>').join('');
+            const lists=[data.blocks,data.warnings].filter(rows=>rows.length);
+            content.querySelectorAll('[data-issues]').forEach((panel,i)=>bindIssues(panel,lists[i]));
+            content.querySelectorAll('[data-archive]').forEach(b=>b.onclick=()=>download(b.dataset.archive));
+            const button=el('action');
+            button.onclick=async()=>{
+                const note=el('note').value.trim();
+                if(!note){el('error').textContent='Nhập ghi chú đối soát hoặc lý do mở lại.';return}
+                const password=await askAction(action+' '+year+' · HK '+term+'? '+(data.closed?'Bản lưu cũ vẫn được giữ.':'Khóa thay đổi điểm và ghi danh. Còn '+data.warnings.length+' cảnh báo.'),true);
+                if(!password||ticket!==seq)return;
+                button.disabled=true;
+                try{
+                    const result=await portalData(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                        body:JSON.stringify({year,term,note,password,version:data.version,action:data.closed?'reopen':'close'})});
+                    showGlobalToast(action,'Bản lưu #'+result.id);
+                    await loadCourseGradeApprovals();
+                }catch(e){el('error').textContent=e.message;button.disabled=false}
+            };
+        }catch(e){if(ticket===seq){state.textContent='Chưa đối soát';el('error').textContent=e.message}}
+    }
+    window.loadSemesterDashboard=load;
+})();
+</script>

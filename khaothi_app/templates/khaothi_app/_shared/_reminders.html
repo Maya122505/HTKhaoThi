@@ -1,0 +1,71 @@
+<dialog id="deadline-dialog" class="vnuk m-auto p-5 w-full max-w-2xl text-sm" aria-labelledby="deadline-title">
+    <div class="flex justify-between items-center gap-2 border-b pb-3">
+        <h2 class="font-bold text-blue-900" id="deadline-title">Thông báo và nhắc hạn</h2>
+        <button type="button" id="deadline-reload" class="border rounded px-3 py-2 ml-auto">Tải lại</button>
+        <button type="button" id="deadline-close" class="border rounded px-3 py-2">Đóng</button>
+    </div>
+    <p class="my-3 text-xs text-gray-600" id="deadline-help"></p>
+    <p role="alert" class="text-red-700" id="deadline-error"></p>
+    <div class="space-y-3" id="deadline-list"></div>
+</dialog>
+<script>
+(()=>{
+    const el=id=>document.getElementById('deadline-'+id), dialog=el('dialog'), opener=el('open');
+    if(!opener)return;
+    const admin='{{ request.user.role }}'==='cvht', url='/api/nhac-han/';
+    const time=t=>new Date(t).toLocaleString('vi-VN'), esc=v=>escapeHtml(String(v??''));
+    const labels={read:'Đã xem',later:'Hẹn lại',reset:'Nhắc lại',pause:'Tạm dừng chung',resume:'Bật lại chung'};
+    let seq=0, previous=new Set();
+    const btn=action=>'<button type="button" class="border rounded bg-white px-3 py-2 font-semibold" data-action="'+action+'">'+labels[action]+'</button>';
+    async function load(){
+        const ticket=++seq;
+        try{
+            const data=await portalData(url,{cache:'no-store'});
+            if(ticket!==seq)return;
+            el('error').textContent='';
+            el('help').textContent='Mốc theo vai trò · Nhắc trước '+data.hours+' giờ. Hẹn lại chỉ áp dụng cho bạn và giữ nguyên hạn nghiệp vụ.'+(admin?' Tạm dừng chung tác động tới mọi người nhận của mốc này.':'');
+            const active=data.items.filter(r=>!r.paused&&r.state==='unread');
+            opener.textContent='Thông báo ('+active.length+')';
+            const keys=new Set(active.map(r=>r.key+String(r.overdue)));
+            if(!dialog.open&&[...keys].some(k=>!previous.has(k)))showGlobalToast('Nhắc hạn',active.length+' mốc cần xem. Mở Thông báo để đối chiếu.','info');
+            previous=keys;
+            el('list').replaceChildren();
+            if(!data.items.length)el('list').textContent='Chưa có mốc cần nhắc.';
+            for(const r of data.items){
+                const card=document.createElement('article');
+                card.className='border rounded-lg p-3 space-y-2 text-xs';
+                const status=r.paused?'Tạm dừng chung':r.state==='read'?'Đã xem':r.state==='later'?'Hẹn lại '+time(r.until):r.state==='upcoming'?'Chưa đến giờ nhắc':'Chưa xem';
+                card.innerHTML='<h3 class="font-bold text-blue-900">'+esc(r.title)+' · '+esc(r.scope)+'</h3><p class="'+(r.overdue?'text-red-700':'text-gray-700')+'">'+(r.overdue?'Đã qua mốc ':'Đến hạn ')+time(r.due)+' · '+status+'</p>'+
+                    (!r.paused?'<div class="flex flex-wrap gap-2 items-center">'+btn(r.state==='read'||r.state==='later'?'reset':'read')+(!r.overdue?'<input class="border rounded p-2 max-w-full" type="datetime-local" aria-label="Giờ nhắc lại">'+btn('later'):'')+'</div>':'')+
+                    (admin?'<p>Vai trò nhận · '+esc(r.roles.join(', '))+'</p><div class="flex flex-wrap gap-2"><input type="text" class="border rounded p-2" maxlength="500" placeholder="Lý do điều chỉnh chung" aria-label="Lý do điều chỉnh chung">'+btn(r.paused?'resume':'pause')+'</div>':'');
+                for(const b of card.querySelectorAll('button'))b.onclick=async()=>{
+                    const action=b.dataset.action, payload={key:r.key,version:r.version,action};
+                    if(action==='later'){
+                        const date=new Date(card.querySelector('[type=datetime-local]').value);
+                        if(!Number.isFinite(date.getTime())){el('error').textContent='Chọn giờ nhắc lại.';return}
+                        payload.until=date.toISOString();
+                    }
+                    if(['pause','resume'].includes(action)){
+                        payload.reason=card.querySelector('[type=text]').value;
+                        if(!payload.reason.trim()){el('error').textContent='Nhập lý do điều chỉnh chung.';return}
+                        if(!await askAction(labels[action]+' · '+r.title+' · '+r.scope+'?'))return;
+                    }
+                    b.disabled=true;
+                    try{
+                        await portalData(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},body:JSON.stringify(payload)});
+                        await load();
+                    }catch(e){el('error').textContent=e.message;b.disabled=false}
+                };
+                el('list').append(card);
+            }
+        }catch(e){if(ticket===seq){el('error').textContent=e.message;opener.textContent='Thông báo · Tải lại'}}
+    }
+    opener.onclick=()=>{dialog.showModal();load()};
+    el('close').onclick=()=>dialog.close();
+    el('reload').onclick=load;
+    const refresh=()=>{if(!dialog.open&&!document.hidden)load()};
+    document.addEventListener('visibilitychange',refresh);
+    setInterval(refresh,60000);
+    load();
+})();
+</script>

@@ -1,0 +1,209 @@
+{% extends 'khaothi_app/_shared/base.html' %}
+{% block title %}Quản lý đề thi · VNUK{% endblock %}
+{% block content %}
+{% include 'khaothi_app/_shared/_header.html' with actor_info=card %}
+<nav class="bg-[#9e1c22] text-white px-8 py-3 text-sm"><a href="/{{ request.user.role }}/">← Về trang làm việc</a></nav>
+<main class="w-full max-w-6xl mx-auto p-6 text-sm space-y-5">
+<div class="flex items-center gap-3 flex-wrap justify-between">
+<h1 class="text-xl font-bold text-blue-900">Quản lý đề thi{% if request.user.role == 'tkt' %} và in sao{% endif %}</h1>
+<button type="button" onclick="refreshPapers()" class="border rounded bg-white px-4 py-2 font-semibold">Tải lại</button>
+</div>
+<label class="block font-semibold">Lọc theo kỳ thi
+<select id="paper-filter" class="border rounded bg-white p-2 max-w-full" onchange="refreshPapers()">
+<option value="">Tất cả kỳ thi</option>
+{% for exam in exams %}<option data-closed="{% if exam.trang_thai == 'DaKetThuc' %}1{% endif %}" value="{{ exam.pk }}">{{ exam.ten_ky_thi }} · {{ exam.nam_hoc }} · {{ exam.hoc_ky }} · {{ exam.dot_thi|default:"" }}</option>{% endfor %}
+</select></label>
+{% if request.user.role == 'gv' or request.user.role == 'dvcm' %}
+<form id="create-paper" class="bg-white border rounded-lg p-5 flex gap-3 flex-wrap">
+<select required name="ky_thi" aria-label="Kỳ thi của đề mới" class="border rounded p-2 max-w-full"></select>
+<input required maxlength="50" name="ma_de_thi" class="border rounded p-2" placeholder="Mã đề thi">
+<select required name="hoc_phan" class="border rounded p-2 flex-1"><option value="">Chọn học phần</option>{% for hp in courses %}<option value="{{ hp.pk }}">{{ hp }}</option>{% endfor %}</select>
+<button class="bg-[#9e1c22] text-white rounded px-4 py-2 font-bold">Tạo hồ sơ đề thi</button></form>
+{% endif %}
+<section class="bg-white border rounded-lg p-5"><h2 class="font-bold text-blue-950 mb-3">Danh sách đề thi</h2>
+<div id="papers" class="divide-y">Đang tải…</div></section>
+{% if request.user.role == 'tkt' %}
+<h2 class="font-bold text-blue-950">Kế hoạch in sao</h2>
+<form id="batch" class="bg-white border rounded-lg p-5 flex gap-3 flex-wrap">
+<select required name="de_thi" class="border rounded flex-1 p-2"></select>
+<input required type="number" min="1" name="so_luong_ban_in" placeholder="Số bản theo kế hoạch" class="border rounded p-2">
+<button class="bg-[#9e1c22] rounded text-white px-4 py-2">Tạo đợt in sao</button></form>
+<h2 class="font-bold text-blue-950">Ghi nhận bản in thực tế</h2>
+<form id="print-log" class="bg-white border rounded-lg p-5 grid gap-3">
+<select required name="batch_id" class="border rounded p-2"></select>
+<select required name="nguoi_giam_sat" class="border rounded p-2"></select>
+<input required type="number" min="1" name="so_ban_in" placeholder="Số bản in lần này" class="border rounded p-2">
+<input name="ghi_chu" placeholder="Ghi chú lần in" class="border rounded p-2">
+<button class="bg-blue-900 rounded text-white p-2">Ghi nhận lần in</button></form>
+<section class="bg-white border rounded-lg p-5">
+<h2 class="font-bold text-blue-950 mb-3">Tiến độ và nhật ký in sao</h2>
+<div id="print-history" class="divide-y" aria-live="polite"></div>
+</section>
+{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+const role='{{ request.user.role|escapejs }}';
+const paperUrl='/tkt/api/de-thi/', batchUrl='/tkt/api/dot-in-sao/';
+const list=document.getElementById('papers');
+const examFilter=document.getElementById('paper-filter');
+const initialExam=new URLSearchParams(location.search).get('ky_thi');
+if(initialExam && Array.from(examFilter.options).some(o=>o.value===initialExam))examFilter.value=initialExam;
+function fillExamSelect(field){
+    field.replaceChildren(new Option('Chọn kỳ thi',''), ...Array.from(examFilter.options).slice(1).filter(o=>!o.dataset.closed).map(o=>new Option(o.text,o.value)));
+    field.value=examFilter.value;
+}
+const createExam=document.querySelector('#create-paper [name=ky_thi]');
+if(createExam)fillExamSelect(createExam);
+let revision=0;
+async function send(url,payload,button){
+ if(button.disabled)return;
+ button.disabled=true;
+ try{
+    const response=await portalData(url,{method:'POST',headers:{'X-CSRFToken':getCookie('csrftoken'),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if(button.form?.id==='create-paper')examFilter.value=response.ky_thi||'';
+    if(button.form){
+        button.form.reset();
+        delete button.form.dataset.requestId;
+    }
+    showGlobalToast('Đã ghi nhận',response.replayed?'Lần in này đã được lưu trước đó.':'Hồ sơ đã được cập nhật.');
+    await refreshPapers();
+ }catch(e){showGlobalToast('Không thể lưu',e.message,'error')}
+ finally{button.disabled=false}
+}
+for(const form of document.querySelectorAll('main form')){
+ form.oninput=()=>{delete form.dataset.requestId;};
+ form.onsubmit=async e=>{
+    e.preventDefault();
+    const data=Object.fromEntries(new FormData(form));
+    if(form.id==='batch'){
+        if(!await askAction('Tạo đợt in '+data.so_luong_ban_in+' bản cho đề '+data.de_thi+'?'))return;
+        data.ma_dot_in_sao=form.dataset.requestId ??= 'IN-'+newRequestId();
+    }
+    if(form.id==='print-log'){
+        if(!await askAction('Ghi nhận '+data.so_ban_in+' bản cho đợt '+data.batch_id+'?'))return;
+        data.request_id=form.dataset.requestId ??= newRequestId();
+    }
+    const url=form.id==='create-paper'?paperUrl:form.id==='batch'?batchUrl:batchUrl+encodeURIComponent(data.batch_id)+'/nhat-ky/';
+    send(url,data,form.querySelector('button'));
+ };
+}
+function newRequestId(){
+    const bytes=crypto.getRandomValues(new Uint8Array(16));
+    bytes[6]=(bytes[6]&15)|64;
+    bytes[8]=(bytes[8]&63)|128;
+    return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+}
+function renderHistory(batches, logs){
+    const host=document.getElementById('print-history');
+    host.textContent=batches.length?'':'Chưa có đợt in trong phạm vi đã chọn.';
+    for(const batch of batches){
+        const detail=document.createElement('details');
+        detail.className='py-3';
+        const heading=document.createElement('summary');
+        heading.className='cursor-pointer text-blue-900 font-semibold';
+        heading.textContent=[batch.ma_dot_in_sao,batch.de_thi_id,'Đã in '+batch.printed+'/'+batch.so_luong_ban_in,
+            batch.trang_thai==='DaIn'?'Hoàn tất':'Còn '+(batch.so_luong_ban_in-batch.printed)+' bản'].join(' · ');
+        detail.append(heading);
+        const entries=logs.filter(log=>log.dot_in_sao_id===batch.ma_dot_in_sao);
+        if(!entries.length)detail.append('Chưa ghi nhận lần in nào.');
+        for(const log of entries){
+            const line=document.createElement('p');
+            line.className='py-2 text-gray-700 break-words';
+            line.textContent=[new Date(log.thoi_gian).toLocaleString('vi-VN'),log.so_ban_in+' bản',
+                'Thực hiện '+log.nguoi_thuc_hien__username,'Giám sát '+log.nguoi_giam_sat__username,log.ghi_chu].filter(Boolean).join(' · ');
+            detail.append(line);
+        }
+        host.append(detail);
+    }
+}
+async function refreshPapers(){
+ const request=++revision;
+ const exam=examFilter.value;
+ if(createExam)createExam.value=exam;
+ if(role==='tkt'){
+    for(const form of document.querySelectorAll('#batch,#print-log')){
+        form.reset();
+        delete form.dataset.requestId;
+        for(const field of form.querySelectorAll('select'))field.replaceChildren();
+    }
+    document.getElementById('print-history').textContent='Đang tải…';
+ }
+ list.textContent='Đang tải…';
+ try{
+    const all=await portalData(paperUrl,{cache:'no-store'});
+    if(request!==revision)return;
+    const papers=all.filter(p=>!exam||p.ky_thi===exam);
+    list.textContent=papers.length?'':'Chưa có hồ sơ đề thi.';
+    for(const p of papers){
+        const row=document.createElement('div');
+        row.className='py-3 flex flex-wrap items-center gap-3';
+        const statuses={MoiTao:'Mới tạo',CanChinhSua:'Cần chỉnh sửa',DaNop:'Đã nộp',DaRaSoat:'Đã rà soát',DaDuyet:'Đã duyệt'};
+        row.textContent=[p.ma_de_thi,p.ten_hoc_phan,p.ten_ky_thi||'Chưa gắn kỳ',statuses[p.trang_thai]||p.trang_thai,
+            p.lan_nop?'Lần nộp '+p.lan_nop:'',p.tham_chieu,p.ghi_chu,
+            p.nguoi_duyet?'Duyệt bởi '+p.nguoi_duyet:'',p.ngay_duyet?new Date(p.ngay_duyet).toLocaleString('vi-VN'):''].filter(Boolean).join(' · ');
+        list.append(row);
+        if(p.closed){row.append(' · Kỳ đã kết thúc');continue;}
+        const input=document.createElement('input');
+        input.className='border rounded p-2 flex-1';input.maxLength=255;
+        function action(label,step,result){
+            const b=document.createElement('button');
+            b.textContent=label;b.className='border border-blue-800 text-blue-900 px-3 py-2 rounded font-bold';
+            b.onclick=async()=>{
+                const value=input.value.trim();
+                if(step==='submit'&&!value)return showGlobalToast('Thiếu thông tin','Nhập mã tham chiếu hồ sơ đề thi.','warning');
+                if(result==='KhongDat'&&!value)return showGlobalToast('Thiếu thông tin','Ghi rõ nội dung cần sửa.','warning');
+                if(await askAction(label+' · '+p.ma_de_thi+'?'))await send(paperUrl+encodeURIComponent(p.ma_de_thi)+'/workflow/',{action:step,version:p.version,ket_qua:result,tep_dinh_kem:value,ghi_chu:value},b);
+            };
+            row.append(b);
+        }
+        if(role==='dvcm'&&!p.ky_thi){
+            const field=document.createElement('select');
+            field.className='border rounded p-2 max-w-full';
+            fillExamSelect(field);
+            const link=document.createElement('button');
+            link.className='text-blue-900 font-bold border rounded px-3 py-2';
+            link.textContent='Gắn kỳ thi';
+            link.onclick=async()=>{
+                const key=field.value;
+                if(!key)return showGlobalToast('Thiếu kỳ thi','Chọn kỳ cho hồ sơ này.','warning');
+                if(await askAction('Gắn đề '+p.ma_de_thi+' với '+field.selectedOptions[0].text+'? Thao tác này chỉ thực hiện một lần.')){
+                    await send(paperUrl+encodeURIComponent(p.ma_de_thi)+'/workflow/',{action:'link_exam',version:p.version,ky_thi:key},link);
+                }
+            };
+            row.append(field,link);
+        }
+        if(['gv','dvcm'].includes(role)&&['MoiTao','CanChinhSua'].includes(p.trang_thai)){
+            input.placeholder='Mã tham chiếu hồ sơ đã lưu';row.append(input);action('Nộp đề','submit');
+        }
+        if(['ldp','dvcm'].includes(role)&&p.trang_thai==='DaNop'){
+            input.placeholder='Ghi chú rà soát';row.append(input);action('Đạt','review','Dat');action('Yêu cầu sửa','review','KhongDat');
+        }
+        if(role==='dvcm'&&p.trang_thai==='DaRaSoat')action('Duyệt đề','approve');
+    }
+    if(role!=='tkt')return;
+    const select=(name,label,options)=>document.querySelector('[name="'+name+'"]').replaceChildren(new Option(label,''),...options);
+    select('de_thi','Chọn đề đã duyệt',papers.filter(p=>!p.closed&&p.trang_thai==='DaDuyet').map(p=>new Option(p.ma_de_thi+' · '+p.ten_hoc_phan,p.ma_de_thi)));
+    const data=await portalData(batchUrl);
+    if(request!==revision)return;
+    const ids=new Set(papers.map(p=>p.ma_de_thi));
+    const batches=data.batches.filter(b=>ids.has(b.de_thi_id));
+    renderHistory(batches,data.logs);
+    select('batch_id','Chọn đợt in',batches.map(b=>{
+        const opt=new Option(b.ma_dot_in_sao+' · '+b.de_thi_id+' · Đã in '+(b.printed||0)+'/'+b.so_luong_ban_in,b.ma_dot_in_sao);
+        opt.disabled=b.trang_thai==='DaIn'||papers.some(p=>p.ma_de_thi===b.de_thi_id&&p.closed);opt.dataset.remaining=b.so_luong_ban_in-b.printed;return opt;
+    }));
+    const field=document.querySelector('[name=batch_id]');
+    const count=document.querySelector('[name=so_ban_in]');
+    count.removeAttribute('max');
+    field.onchange=()=>{count.max=field.selectedOptions[0]?.dataset.remaining||'';};
+    select('nguoi_giam_sat','Chọn người giám sát',data.supervisors.map(u=>new Option((u.full_name||u.username)+' · '+u.username,u.id)));
+ }catch(e){
+    if(request!==revision)return;
+    if(role==='tkt')document.getElementById('print-history').textContent=e.message;
+    list.textContent=e.message;showGlobalToast('Không tải được hồ sơ',e.message,'error')}
+}
+refreshPapers();
+</script>
+{% endblock %}

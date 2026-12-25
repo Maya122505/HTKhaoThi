@@ -1,0 +1,152 @@
+<script>
+    let excelPreview = null;
+    let excelBusy = false;
+    const excelUrl = catalog => catalogUrl(catalog) + 'excel/';
+
+    async function downloadCatalogWorkbook(response, filename) {
+        if (!response.headers.get('Content-Type')?.includes('spreadsheetml.sheet')) {
+            throw new Error('Phản hồi không phải tệp Excel.');
+        }
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename + '.xlsx';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }
+
+    async function exportCatalogData() {
+        const c = selectedCatalog();
+        const count = c.total - c.linked;
+        if (!await askAction('Xuất toàn bộ ' + count + ' bản ghi chưa liên kết MIS của danh mục ' + c.label +
+            '? Tệp chứa dữ liệu nội bộ. Chỉ giữ các dòng cần chỉnh sửa trước khi nhập lại.')) return;
+        try {
+            const response = await fetch(excelUrl(c.catalog) + '?current=1');
+            if (!response.ok || response.redirected)
+                throw new Error((await response.json().catch(()=>null))?.error || 'Không thể xuất dữ liệu.');
+            await downloadCatalogWorkbook(response, 'doi-chieu-' + c.catalog);
+        } catch (error) {
+            showGlobalToast('Lỗi xuất dữ liệu',error.message,'error');
+        }
+    }
+
+    function resetExcelPreview() {
+        excelPreview = null;
+        catalogEl('results').hidden = true;
+        catalogEl('errors').hidden = true;
+        catalogEl('errors-only').checked = false;
+        catalogEl('confirm').disabled = true;
+        catalogEl('preview').disabled = !catalogEl('file').files.length;
+        catalogEl('excel-status').textContent = '';
+        catalogEl('excel-rows').replaceChildren();
+    }
+
+    function openCatalogExcel() {
+        const c = selectedCatalog();
+        if (!c || c.mode === 'MIS' || excelBusy) return;
+        catalogEl('excel-title').textContent = 'Nhập Excel · ' + c.label;
+        catalogEl('file').value = '';
+        catalogEl('reason').value = '';
+        resetExcelPreview();
+        catalogEl('excel').showModal();
+    }
+
+    function closeCatalogExcel() {
+        if (!excelBusy) catalogEl('excel').close();
+    }
+
+    catalogEl('excel').addEventListener('cancel', event => {
+        if (excelBusy) event.preventDefault();
+    });
+    catalogEl('excel').addEventListener('close', () => {
+        catalogEl('file').value = '';
+        catalogEl('reason').value = '';
+        resetExcelPreview();
+    });
+
+    function showExcelRows(page) {
+        const c = selectedCatalog();
+        const list = catalogEl('errors-only').checked ? excelPreview.rows.filter(r=>r.error) : excelPreview.rows;
+        const pages = Math.ceil(list.length / 20);
+        const body = catalogEl('excel-rows');
+        body.replaceChildren();
+        const label = value => typeof value === 'boolean' ? (value ? 'Có' : 'Không') : value ?? '—';
+        for (const item of list.slice((page-1)*20,page*20)) {
+            const tr = body.insertRow();
+            if (item.error) tr.className='text-red-800 bg-red-50';
+            const key = item.cells.slice(1,1+c.fields.filter(f=>f.key).length).join(' · ');
+            const result = item.error ? 'Lỗi' : item.action === 'UNCHANGED' ? 'Giữ nguyên' : operationNames[item.action];
+            const detail = item.error || c.fields.filter(f=>!f.key && item.after[f.name]!==item.before[f.name])
+                .map(f=>catalogLabels[f.name] + ': ' +
+                    (item.action==='UPDATE' ? label(item.before[f.name]) + ' → ' : '') + label(item.after[f.name])).join(' · ');
+            for (const text of [item.line, key || '—', result, detail || 'Không thay đổi']) {
+                const cell = tr.insertCell();
+                cell.className = 'p-3 align-top break-words';
+                cell.textContent = text;
+            }
+        }
+        catalogEl('excel-page').textContent = page + ' / ' + pages;
+        catalogEl('excel-prev').disabled = page <= 1;
+        catalogEl('excel-next').disabled = page >= pages;
+        catalogEl('excel-prev').onclick = ()=>showExcelRows(page-1);
+        catalogEl('excel-next').onclick = ()=>showExcelRows(page+1);
+    }
+
+    async function submitCatalogExcel(stage) {
+        const c = selectedCatalog();
+        const file = catalogEl('file').files[0];
+        if (excelBusy || !file || !c || (stage==='confirm' && !excelPreview?.token)) return;
+        const status = catalogEl('excel-status');
+        if (stage === 'preview') resetExcelPreview();
+        const form = new FormData();
+        form.append('stage',stage);
+        form.append('file',file);
+        form.append('reason',catalogEl('reason').value.trim());
+        if (stage==='confirm') form.append('token',excelPreview.token);
+        excelBusy = true;
+        for (const id of ['preview','errors','confirm','file','reason']) catalogEl(id).disabled=true;
+        status.className='text-sm font-semibold text-blue-900';
+        status.textContent = stage==='confirm' ? 'Đang nhập dữ liệu…' : 'Đang kiểm tra tệp…';
+        try {
+            const response = await fetch(excelUrl(c.catalog), {
+                method:'POST', headers:{'X-CSRFToken':getCookie('csrftoken')}, body:form
+            });
+            if (response.redirected) throw new Error('Phiên đăng nhập đã hết.');
+            if (!response.ok) {
+                const data = await response.json().catch(()=>null);
+                throw new Error(data?.error || data?.detail || 'Không xử lý được tệp. Vui lòng tải lại danh mục để kiểm tra.');
+            }
+            if (stage==='errors') {
+                await downloadCatalogWorkbook(response, 'loi-' + c.catalog);
+                status.textContent='Đã xuất danh sách lỗi. Hãy sửa tệp gốc rồi kiểm tra lại.';
+                return;
+            }
+            const data = await response.json();
+            const counts = data.counts;
+            const summary = 'Thêm ' + counts.CREATE + ' · Sửa ' + counts.UPDATE +
+                ' · Giữ nguyên ' + counts.UNCHANGED + ' · Lỗi ' + counts.ERROR;
+            if (stage==='confirm') {
+                catalogEl('excel').close();
+                showGlobalToast('Đã nhập ' + c.label,summary,'success');
+                await Promise.all([renderDanhMuc(),loadStateFromServer()]);
+                return;
+            }
+            excelPreview = data;
+            status.textContent = summary + (data.token ? ' · Xác nhận trong 15 phút.' : '');
+            if (counts.ERROR) status.className='text-sm font-semibold text-red-800';
+            catalogEl('results').hidden=false;
+            catalogEl('errors').hidden=!counts.ERROR;
+            catalogEl('errors-only').disabled=!counts.ERROR;
+            catalogEl('errors-only').checked=!!counts.ERROR;
+            showExcelRows(1);
+        } catch (error) {
+            if (stage==='confirm') resetExcelPreview();
+            status.className='text-sm font-semibold text-red-800';
+            status.textContent=error.message;
+        } finally {
+            excelBusy=false;
+            for (const id of ['preview','errors','file','reason']) catalogEl(id).disabled=false;
+            catalogEl('confirm').disabled=!excelPreview?.token;
+        }
+    }
+</script>

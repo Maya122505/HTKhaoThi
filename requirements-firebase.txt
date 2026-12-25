@@ -1,0 +1,2 @@
+# Firebase Admin SDK for Django-to-Firestore integration.
+firebase-admin>=7.8,<8

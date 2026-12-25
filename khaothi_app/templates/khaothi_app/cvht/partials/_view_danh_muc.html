@@ -1,0 +1,99 @@
+<div id="view-danh-muc" class="view-section hidden-view animate-fade-in flex flex-col gap-5 text-sm">
+    <div class="flex flex-wrap justify-between gap-3 border-b pb-4">
+        <div>
+            <h2 class="text-xl font-bold text-blue-900">Danh mục phục vụ khảo thí</h2>
+            <p id="catalog-connection" role="status" class="text-xs text-gray-600 mt-2">Đang tải cấu hình nguồn…</p>
+        </div>
+        <button type="button" class="border rounded px-4 py-2 bg-white font-semibold" onclick="renderDanhMuc()">Tải lại</button>
+    </div>
+    {% include 'khaothi_app/_shared/_readiness.html' with prep_role='cvht' %}
+    <p id="catalog-issues" role="status" hidden class="rounded-lg border border-amber-200 text-amber-900 bg-amber-50 px-4 py-3 text-xs"></p>
+    <div class="rounded-lg bg-white border shadow-sm p-5 space-y-4">
+        <div class="flex flex-wrap gap-4 items-end">
+            <label class="font-semibold">Danh mục
+                <select id="catalog-select" onchange="switchCatalog()" class="block mt-1 p-2 border rounded bg-white"></select>
+            </label>
+            <p id="catalog-summary" class="py-2 text-slate-600 flex-1"></p>
+            <button id="catalog-settings" onclick="openSourceSettings()" disabled class="border rounded px-4 py-2 font-semibold text-blue-900 disabled:opacity-50">Cấu hình nguồn</button>
+        </div>
+        <form class="flex gap-2 flex-wrap" onsubmit="event.preventDefault();loadCatalogPage(1)">
+            <input id="catalog-search" aria-label="Tra cứu theo mã" placeholder="Tìm theo mã nội bộ hoặc ID MIS" class="flex-1 min-w-48 border p-2 rounded">
+            <button class="px-4 py-2 rounded bg-gray-100 font-semibold">Tra cứu</button>
+            <a id="catalog-template" class="border rounded px-4 py-2 font-semibold text-blue-900" hidden>Tải mẫu Excel</a>
+            <button type="button" disabled id="catalog-export" onclick="exportCatalogData()" title="Tải các bản ghi chưa liên kết MIS để đối chiếu" class="border rounded px-4 py-2 font-semibold text-blue-900 disabled:opacity-50">Xuất để đối chiếu</button>
+            <button type="button" disabled id="catalog-import" onclick="openCatalogExcel()" class="border rounded px-4 py-2 font-semibold text-blue-900 disabled:opacity-50">Nhập Excel</button>
+            <button type="button" disabled id="catalog-add" onclick="openCatalogEditor()" class="bg-[#9e1c22] text-white font-semibold rounded px-4 py-2 disabled:opacity-50">Thêm bản ghi</button>
+        </form>
+        {% include 'khaothi_app/cvht/partials/_mis_panel.html' %}
+        <div class="overflow-auto">
+            <table class="text-left w-full text-xs whitespace-nowrap">
+                <thead class="bg-gray-50 text-slate-600"><tr id="catalog-head"></tr></thead>
+                <tbody id="catalog-rows" class="divide-y"></tbody>
+            </table>
+        </div>
+        <div class="flex gap-3 justify-end items-center text-xs">
+            <span id="catalog-page" role="status" class="mr-auto"></span>
+            <button id="catalog-prev" class="border px-3 py-2 rounded disabled:opacity-40" disabled>Trước</button>
+            <button id="catalog-next" class="border px-3 py-2 rounded disabled:opacity-40" disabled>Sau</button>
+        </div>
+    </div>
+    <section class="bg-white rounded-lg border shadow-sm p-5">
+        <h3 class="font-bold text-blue-900 mb-3">Thay đổi gần nhất của danh mục</h3>
+        <ol id="catalog-log" class="text-xs text-slate-700 divide-y"></ol>
+    </section>
+    <dialog id="catalog-editor" aria-labelledby="catalog-title" class="vnuk rounded-xl shadow-xl w-full max-w-lg backdrop:bg-black/50">
+        <form id="catalog-form" class="p-6 space-y-4" onsubmit="event.preventDefault();saveCatalogForm()">
+            <h3 id="catalog-title" class="text-lg font-bold text-blue-900"></h3>
+            <div id="catalog-inputs" class="space-y-3"></div>
+            <p id="catalog-error" role="alert" class="text-red-800 text-sm"></p>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="document.getElementById('catalog-editor').close()" class="rounded bg-gray-100 px-4 py-2">Hủy</button>
+                <button id="catalog-save" class="rounded bg-[#9e1c22] text-white px-4 py-2 font-semibold disabled:opacity-50">Lưu</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+<dialog id="catalog-excel" aria-labelledby="catalog-excel-title" class="vnuk w-full max-w-5xl rounded-xl shadow-xl backdrop:bg-black/50">
+    <div class="p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+            <h3 id="catalog-excel-title" class="font-bold text-lg text-blue-900"></h3>
+            <button type="button" onclick="closeCatalogExcel()" class="border rounded px-3 py-1">Đóng</button>
+        </div>
+        <div class="text-xs text-gray-700 bg-gray-50 rounded-lg border p-3 leading-relaxed">
+            Điền trang <strong>DuLieu</strong> theo mẫu, tối đa 1.000 dòng và 5 MB. Giữ các mã ở dạng văn bản.
+            Cột <strong>thao_tac</strong> để trống hoặc ghi <strong>THEM</strong> để thêm mới.
+            Ghi <strong>SUA</strong> để cập nhật theo mã. Ô tùy chọn bỏ trống giữ nguyên dữ liệu cũ.
+            Nếu có lỗi, sửa tệp gốc rồi xem trước lại. Hệ thống chỉ nhập khi toàn bộ tệp hợp lệ.
+        </div>
+        <div class="grid md:grid-cols-2 gap-4 text-sm">
+            <label class="font-semibold">Chọn tệp Excel
+                <input id="catalog-file" type="file" accept=".xlsx" onchange="resetExcelPreview()" class="block mt-1 w-full p-2 border rounded font-normal">
+            </label>
+            <label class="font-semibold">Lý do sửa hoặc bổ sung dữ liệu
+                <input id="catalog-reason" type="text" oninput="resetExcelPreview()" placeholder="Bắt buộc khi sửa hoặc bổ sung đăng ký sau xếp lịch" maxlength="500" class="block mt-1 w-full p-2 border rounded font-normal">
+            </label>
+        </div>
+        <div class="flex flex-wrap gap-2 items-center">
+            <button id="catalog-preview" type="button" onclick="submitCatalogExcel('preview')" disabled class="px-4 py-2 border rounded text-blue-900 font-semibold disabled:opacity-50">Kiểm tra và xem trước</button>
+            <button id="catalog-errors" type="button" onclick="submitCatalogExcel('errors')" hidden class="px-4 py-2 rounded border text-red-800 font-semibold">Tải danh sách lỗi</button>
+            <button id="catalog-confirm" type="button" onclick="submitCatalogExcel('confirm')" disabled class="ml-auto px-4 py-2 rounded bg-[#9e1c22] font-semibold text-white disabled:opacity-50">Xác nhận nhập</button>
+        </div>
+        <p id="catalog-excel-status" class="text-sm font-semibold" role="status"></p>
+        <div id="catalog-results" hidden>
+            <div class="flex justify-between items-center mb-2 text-xs">
+                <label><input id="catalog-errors-only" type="checkbox" onchange="showExcelRows(1)"> Chỉ xem dòng lỗi</label>
+                <div class="flex gap-2 items-center">
+                    <button id="catalog-excel-prev" class="px-3 py-1 border rounded disabled:opacity-40">Trước</button>
+                    <span id="catalog-excel-page"></span>
+                    <button id="catalog-excel-next" class="px-3 py-1 border rounded disabled:opacity-40">Sau</button>
+                </div>
+            </div>
+            <div class="overflow-auto max-h-80 border rounded">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-gray-100 sticky top-0"><tr><th class="p-3">Dòng</th><th class="p-3">Mã</th><th class="p-3">Kết quả</th><th class="p-3">Nội dung thay đổi hoặc lý do từ chối</th></tr></thead>
+                    <tbody id="catalog-excel-rows" class="divide-y"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</dialog>

@@ -1,0 +1,23 @@
+<!-- VIEW: phê duyệt thù lao -->
+<div id="view-duyet-thu-lao" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+    <h2 class="text-xl font-bold text-blue-900 mb-4 pb-2 border-b flex items-center gap-2"><i data-lucide="clock"></i> Phê duyệt Quyết toán Thù lao coi thi</h2>
+    <div class="bg-white border rounded-lg shadow-sm p-6 mb-6">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h4 class="font-bold text-gray-800 text-sm">Hồ sơ quyết toán theo kỳ thi</h4>
+                <p class="text-xs text-gray-500 mt-1">Kiểm tra số ca, giờ và tổng tiền của từng hồ sơ trước khi duyệt.</p></div></div>
+        <div id="thulao-status-stamp" class="mb-4"></div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-gray-100 text-gray-700 font-bold border-b">
+                    <tr>
+<th class="p-3">Mã quyết toán</th><th class="p-3">Kỳ thi</th><th class="p-3">Số ca</th><th class="p-3">Tổng giờ</th><th class="p-3">Tổng tiền</th><th class="p-3">Trạng thái</th>
+                    </tr>
+                </thead>
+                <tbody id="duyet-thulao-tbody" class="divide-y divide-gray-100 font-sans">
+                    <!-- Filled by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

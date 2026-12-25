@@ -1,0 +1,21 @@
+<details id="catalog-mis" class="rounded-lg border bg-slate-50 p-4 space-y-3" hidden
+         ontoggle="if(this.open) loadMisConflicts(1)">
+    <summary class="cursor-pointer font-semibold text-blue-900">Đối soát MIS · <span id="catalog-pending"></span></summary>
+    <div class="flex flex-wrap gap-2 items-center">
+        <select aria-label="Trạng thái đối soát" id="catalog-filter" class="border rounded bg-white p-2" onchange="loadMisConflicts(1)">
+            <option value="OPEN">Chờ xử lý</option>
+            <option value="DISMISSED">Đã giữ dữ liệu hiện tại</option>
+            <option value="RESOLVED">Đã đồng bộ lại</option>
+        </select>
+        <button type="button" class="rounded border bg-white px-3 py-2" onclick="loadMisConflicts(1)">Tải lại</button>
+    </div>
+    <div class="space-y-3" id="catalog-conflicts" aria-live="polite"></div>
+    <details class="border-t pt-3 space-y-2">
+        <summary class="cursor-pointer font-semibold text-blue-900">Kiểm tra trước khi chuyển nguồn</summary>
+        <p class="text-xs text-slate-600">Mô phỏng nhận tối đa 100 dòng cho danh mục đang chọn. Không đổi nguồn hoặc lưu dữ liệu. Không dán khóa kết nối.</p>
+        <textarea aria-label="Lô JSON từ MIS" id="catalog-json" rows="5" class="w-full border rounded bg-white p-2 font-mono text-xs"
+                  placeholder='{"records":[{"external_id":"…","revision":1,"data":{}}]}' oninput="clearMisPreview()"></textarea>
+        <button id="catalog-check" type="button" class="bg-blue-900 text-white rounded px-4 py-2" onclick="previewMis()">Kiểm tra lô</button>
+        <div id="catalog-report" class="text-sm whitespace-pre-wrap break-words" role="status"></div>
+    </details>
+</details>

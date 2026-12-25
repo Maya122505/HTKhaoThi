@@ -1,0 +1,129 @@
+<div id="view-home" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+    <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6">
+        <div>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="layout-dashboard"
+                    class="text-blue-600"></i> Dashboard</h2>
+        </div>
+        <div
+            class="text-sm font-semibold text-gray-600 bg-white border border-gray-200 px-4 py-2 rounded shadow-sm flex items-center gap-2">
+            <i data-lucide="calendar-clock" class="w-4 h-4"></i> Phiên làm việc: <span
+                class="text-[#9e1c22] font-bold">{{ request.user.username }}</span>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-4 gap-6 mb-6">
+        <div
+            class="bg-white rounded-lg p-5 border border-l-4 border-l-orange-500 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Phòng chờ ghép túi</div>
+                <div class="bg-orange-50 p-2 rounded text-orange-600"><i data-lucide="layers" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-3xl font-black text-gray-800" id="dash-phong-cho">—</div>
+            <div class="text-xs text-orange-600 mt-2 font-medium flex items-center gap-1"><i data-lucide="alert-circle"
+                    class="w-3 h-3"></i> Cần gom túi sớm</div>
+        </div>
+        <div
+            class="bg-white rounded-lg p-5 border border-l-4 border-l-blue-500 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Túi chờ đối chiếu</div>
+                <div class="bg-blue-50 p-2 rounded text-blue-600"><i data-lucide="file-search" class="w-5 h-5"></i>
+                </div>
+            </div>
+            <div class="text-3xl font-black text-gray-800" id="dash-tui-doi-chieu">—</div>
+            <div class="text-xs text-gray-500 mt-2 font-medium">Chờ nhập phách vật lý</div>
+        </div>
+        <div
+            class="bg-white rounded-lg p-5 border border-l-4 border-l-green-500 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Túi phách đã khóa</div>
+                <div class="bg-green-50 p-2 rounded text-green-600"><i data-lucide="lock" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-3xl font-black text-gray-800" id="dash-tui-da-khoa">—</div>
+            <div class="text-xs text-green-600 mt-2 font-medium flex items-center gap-1"><i data-lucide="check-circle"
+                    class="w-3 h-3"></i> Niêm phong an toàn</div>
+        </div>
+        <div
+            class="bg-white rounded-lg p-5 border border-l-4 border-l-red-600 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Phiếu bàn giao mới</div>
+                <div class="bg-red-50 p-2 rounded text-red-600"><i data-lucide="bell-ring" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-3xl font-black text-gray-800" id="dash-phieu-moi">—</div>
+            <div class="text-xs text-red-600 mt-2 font-medium flex items-center gap-1"><i data-lucide="alert-circle"
+                    class="w-3 h-3"></i> Cần xác nhận nhận bài thi</div>
+        </div>
+    </div>
+
+    <div class="flex gap-6 flex-1">
+        <div class="w-2/3 flex flex-col gap-6">
+            <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-5">
+                <h3 class="font-bold text-gray-800 mb-4 border-b border-gray-100 pb-2">Truy cập chức năng nhanh</h3>
+                <div class="grid grid-cols-5 gap-4">
+                    <button onclick="navigate('view-tao-tui-bai')"
+                        class="flex flex-col items-center justify-center p-4 border border-gray-200 rounded-lg hover:border-[#9e1c22] hover:bg-red-50 transition-all group">
+                        <i data-lucide="folder-plus"
+                            class="w-7 h-7 text-[#9e1c22] mb-2 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-xs font-bold text-gray-700 text-center">Tạo túi bài thi</span>
+                    </button>
+                    <button onclick="navigate('view-nhap-doi-chieu')"
+                        class="flex flex-col items-center justify-center p-4 border border-gray-200 rounded-lg hover:border-yellow-500 hover:bg-yellow-50 transition-all group">
+                        <i data-lucide="file-check-2"
+                            class="w-7 h-7 text-yellow-600 mb-2 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-xs font-bold text-gray-700 text-center">Nhập đối chiếu<br />mã phách</span>
+                    </button>
+                    <button onclick="navigate('view-khoa-phach')"
+                        class="flex flex-col items-center justify-center p-4 border border-gray-200 rounded-lg hover:border-red-500 hover:bg-red-50 transition-all group">
+                        <i data-lucide="lock"
+                            class="w-7 h-7 text-red-500 mb-2 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-xs font-bold text-gray-700 text-center">Khóa danh sách<br />mã phách</span>
+                    </button>
+                    <button onclick="navigateGiaoNhan('nhan')"
+                        class="flex flex-col items-center justify-center p-4 border border-gray-200 rounded-lg hover:border-blue-500 hover:bg-blue-50 transition-all group">
+                        <i data-lucide="inbox"
+                            class="w-7 h-7 text-blue-600 mb-2 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-xs font-bold text-gray-700 text-center">Nhận bài<br />thi gốc</span>
+                    </button>
+                    <button onclick="navigateGiaoNhan('tao')"
+                        class="flex flex-col items-center justify-center p-4 border border-gray-200 rounded-lg hover:border-green-500 hover:bg-green-50 transition-all group">
+                        <i data-lucide="send"
+                            class="w-7 h-7 text-green-600 mb-2 group-hover:scale-110 transition-transform"></i>
+                        <span class="text-xs font-bold text-gray-700 text-center">Bàn giao<br />túi bài thi</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-lg border border-gray-200 shadow-sm p-5 flex-1">
+                <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-2">
+                    <h3 class="font-bold text-gray-800">Danh sách túi phách</h3>
+                    <button onclick="navigate('view-tra-cuu-tui')"
+                        class="text-sm text-blue-600 hover:underline font-semibold">Xem chi tiết</button>
+                </div>
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-gray-50 text-gray-600">
+                        <tr>
+                            <th class="px-4 py-2 font-semibold">Mã Túi Phách</th>
+                            <th class="px-4 py-2 font-semibold">Học phần</th>
+                            <th class="px-4 py-2 font-semibold text-center">Số bài / Phòng</th>
+                            <th class="px-4 py-2 font-semibold text-center">Trạng thái</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100" id="dash-tui-tbody"></tbody>
+                </table>
+                <div id="dash-tui-pagination"
+                    class="flex justify-between items-center mt-4 pt-3 border-t text-xs text-gray-500 font-sans">
+                    <!-- Tự động vẽ bằng JS -->
+                </div>
+            </div>
+        </div>
+
+        <div class="w-1/3 bg-white rounded-lg border border-gray-200 shadow-sm p-5 flex flex-col">
+            <h3
+                class="font-bold text-gray-800 mb-4 border-b border-gray-100 pb-2 flex justify-between items-center font-sans">
+                Thông báo nghiệp vụ khẩn
+            </h3>
+            <div id="dash-notifications-list" class="space-y-4 flex-1 overflow-y-auto font-sans">
+                <!-- Tự động hiển thị động bằng JS -->
+            </div>
+        </div>
+    </div>
+</div>

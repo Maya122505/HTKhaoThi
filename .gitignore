@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.ruff_cache/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# IDE & Editor
+.idea/
+.vscode/
+*.iml
+
+# Secrets & Credentials
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+*service-account*.json
+google-services.json
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Local database, uploads, backups & runtime artifacts
+/db.sqlite3
+/db.sqlite3-*
+/backups/
+/private_uploads/
+/media/
+/static_collected/
+/tmp/
+/client_error.txt
+*.log
+
+# Internal documentation, tests & helper scripts
+/docs/
+khaothi_app/tests.py
+khaothi_app/test_*.py
+khaothi_project/browser_test_settings.py
+/check.py
+/run_makemigrations.py

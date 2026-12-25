@@ -1,0 +1,86 @@
+<details id="result-panel" class="bg-white border rounded-lg shadow-sm p-4 text-xs">
+    <summary class="cursor-pointer font-bold text-blue-900">Kết quả học phần · Điều chỉnh, phiên bản và công bố</summary>
+    <div class="flex items-center flex-wrap gap-2 my-3">
+        <label for="result-row" class="font-semibold">Bảng điểm</label>
+        <select id="result-row" class="border rounded p-2 max-w-full min-w-0"></select>
+        <button id="result-refresh" class="border rounded px-3 py-2 font-semibold">Tải lại</button>
+    </div>
+    <div id="result-error" role="alert" class="text-red-700"></div>
+    <div id="result-body" class="space-y-3 break-words" aria-live="polite"></div>
+</details>
+<script>
+(()=>{
+    const leader='{{ result_role }}'==='ldp', url='/api/ket-qua-hoc-phan/';
+    const el=id=>document.getElementById('result-'+id), body=el('body'), select=el('row');
+    const esc=v=>escapeHtml(String(v??'')), time=v=>new Date(v).toLocaleString('vi-VN');
+    const labels={request:'Gửi đề nghị',approve:'Duyệt điều chỉnh',reject:'Trả lại',retry:'Tính lại',publish:'Công bố phiên bản'};
+    const states={PENDING:'Chờ duyệt',REJECTED:'Đã trả lại',BLOCKED:'Cần đối chiếu',SUPERSEDED:'Đã thay thế',APPROVED:'Đã duyệt'};
+    let seq=0;
+    const button=k=>'<button id="result-'+k+'" data-result="'+k+'" class="'+(k==='reject'?'border text-red-700':'bg-indigo-700 text-white')+' rounded px-3 py-2 font-semibold">'+labels[k]+'</button>';
+    function formula(v){
+        return '<strong>'+esc(v.score)+' '+esc(v.grade)+'</strong> · '+esc(v.rule)+'<p class="mt-1">'+
+            (v.detail?.chi_tiet||[]).map(c=>esc(c.ten_cot_diem)+' '+esc(c.diem)+'/'+esc(c.thang_diem_toi_da)+' × '+esc(c.trong_so)+'%').join(' + ')+'</p>';
+    }
+    function history(v){
+        return '<article class="border-t py-2"><b>#'+v.id+' · '+esc(v.event)+'</b> · '+time(v.at)+' · '+(v.actor?'Tài khoản #'+v.actor:'Hệ thống')+
+            '<div>'+formula(v)+'</div>'+(v.published?'<p>Công bố '+time(v.published)+' bởi #'+v.publisher+(v.received?' · Đã nhận '+time(v.received)+' · '+esc(v.receipt):' · Chưa có biên nhận')+'</p>':'')+
+            v.changes.map(c=>'<div class="mt-2 bg-gray-50 p-2">Điều chỉnh #'+c.id+' · '+states[c.status]+' · '+time(c.at)+' · '+(c.requester?'GV #'+c.requester:'Hệ thống')+' · '+esc(c.reason)+
+                (c.proposed.score?'<div>Đề nghị '+formula(c.proposed)+'</div>':'')+
+                (c.reviewer?'LĐP #'+c.reviewer+' · '+time(c.reviewed)+' ':'')+esc(c.note)+'</div>').join('')+'</article>';
+    }
+    function render(data){
+        const v=data.versions[0];
+        if(!v){body.textContent='Chưa có phiên bản.';return}
+        const change=v.changes.find(c=>['BLOCKED','PENDING'].includes(c.status));
+        const approved=v.status==='DaDuyet', cols=(v.detail.chi_tiet||[]).filter(c=>c.loai_diem==='ThanhPhan');
+        let status=v.detail.can_tong_hop_lai?'Cần tổng hợp lại':!approved?'Chờ duyệt':!v.published?'Đã duyệt · Chưa công bố':v.received?'Đã nhận biên nhận':'Đã công bố nội bộ · Chưa có biên nhận';
+        let actions='';
+        if(change){
+            actions='<div class="bg-amber-50 rounded p-3"><b>'+states[change.status]+' · Tạm dừng đồng bộ</b><p>'+esc(change.reason)+' '+esc(change.note)+'</p>'+
+                (change.proposed.score?'Đề nghị '+formula(change.proposed):'')+'</div>';
+            if(leader)actions+=change.status==='BLOCKED'?button('retry'):
+                '<div class="flex flex-wrap gap-2">'+button('approve')+'<input id="result-note" aria-label="Lý do trả lại" class="border rounded p-2" maxlength="500" placeholder="Lý do trả lại">'+button('reject')+'</div>';
+        }else if(approved&&leader&&!v.published)actions=button('publish');
+        else if(approved&&!leader&&cols.length)actions='<div class="flex flex-wrap gap-2"><select id="result-column" aria-label="Cột cần sửa" class="border rounded p-2 max-w-full">'+
+            cols.map(c=>'<option value="'+esc(c.cau_hinh_id)+'">'+esc(c.ten_cot_diem)+' · '+esc(c.diem)+'</option>').join('')+
+            '</select><input id="result-value" inputmode="decimal" aria-label="Điểm mới" class="border p-2 rounded w-24" placeholder="Điểm mới"><input id="result-reason" aria-label="Lý do sửa" maxlength="500" class="border p-2 rounded" placeholder="Lý do sửa">'+button('request')+'</div>';
+        body.innerHTML='<div class="bg-blue-50 text-blue-900 rounded p-3"><b>'+status+' · #'+v.id+'</b><div>'+formula(v)+'</div></div>'+actions+
+            (leader&&!data.enabled?'<p class="text-gray-600">Chưa cấu hình kết nối nhận kết quả. Công bố chỉ được lưu nội bộ.</p>':'')+
+            '<h4 class="font-bold text-blue-900">Lịch sử phiên bản ('+data.versions.length+')</h4>'+data.versions.map(history).join('');
+        body.querySelectorAll('[data-result]').forEach(b=>b.onclick=()=>submit(b.dataset.result,v,change));
+    }
+    async function load(list=true){
+        const ticket=++seq, previous=select.value;
+        el('error').textContent='';body.textContent='Đang tải…';
+        try{
+            if(list){
+                const data=await portalData(url,{cache:'no-store'});
+                if(ticket!==seq)return;
+                select.replaceChildren(...data.rows.sort((a,b)=>b.pending-a.pending).map(r=>new Option((r.pending?'Cần xử lý · ':'')+r.label,r.id)));
+                if(data.rows.some(r=>String(r.id)===previous))select.value=previous;
+            }
+            if(!select.value){body.textContent='Chưa có bảng điểm được trình.';return}
+            const data=await portalData(url+'?id='+select.value,{cache:'no-store'});
+            if(ticket===seq)render(data);
+        }catch(e){if(ticket===seq){body.textContent='';el('error').textContent=e.message}}
+    }
+    async function submit(action,v,c){
+        const data={action,id:Number(select.value),version:v.id,change:c?.id};
+        if(action==='request')Object.assign(data,{column:el('column').value,value:el('value').value,reason:el('reason').value});
+        if(action==='reject')data.note=el('note').value;
+        const answer=await askAction(labels[action]+' cho '+select.selectedOptions[0].text+' · #'+v.id+'?',leader);
+        if(!answer)return;
+        if(leader)data.password=answer;
+        try{
+            await portalData(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},body:JSON.stringify(data)});
+            showGlobalToast('Đã cập nhật kết quả',labels[action]);
+            await load();
+            if(leader&&action==='approve')await loadCourseGradeApprovals();
+        }catch(e){el('error').textContent=e.message;showGlobalToast('Không thể cập nhật',e.message,'error')}
+    }
+    document.addEventListener('results-changed',()=>{if(el('panel').open)load()});
+    el('panel').ontoggle=()=>{if(el('panel').open)load()};
+    el('refresh').onclick=()=>load();
+    select.onchange=()=>load(false);
+})();
+</script>

@@ -1,0 +1,46 @@
+<section id="view-diem-thanh-phan" class="view-section hidden-view animate-fade-in h-full flex flex-col gap-4">
+    <div class="border-b pb-3"><h2 class="text-xl font-bold text-blue-900">Nhập điểm đánh giá học phần</h2><p class="text-xs text-gray-600 mt-1">Điểm cuối kỳ lấy từ quy trình chấm và đối soát; màn hình này chỉ nhập các điểm thành phần.</p></div>
+    {% include 'khaothi_app/_shared/_results.html' with result_role='gv' %}
+    <div class="bg-white border rounded-lg shadow-sm p-5">
+        <div class="grid md:grid-cols-3 gap-3 mb-4">
+            <label class="text-xs font-semibold">Lớp học phần<select id="tp-lop-hp" class="block w-full border rounded p-2 mt-1" onchange="loadDiemThanhPhan(true)"><option value="">Chọn lớp</option></select></label>
+            <label class="text-xs font-semibold">Hiển thị cột<select id="tp-cau-hinh" class="block w-full border rounded p-2 mt-1" onchange="tpFilter()"><option value="">Chọn cột</option></select></label>
+            <div class="flex items-end"><button onclick="loadDiemThanhPhan()" class="bg-indigo-700 text-white px-4 py-2 rounded text-xs font-bold">TẢI DANH SÁCH</button></div>
+        </div>
+        <div class="flex flex-wrap gap-2 items-center mb-3 text-xs">
+            <strong id="tp-status" class="bg-blue-50 text-blue-900 px-3 py-2 rounded">Chưa chọn lớp</strong>
+            <button id="tp-export" disabled onclick="tpExport()" class="border rounded px-3 py-2 font-semibold">Tải bảng điểm Excel</button>
+            <button id="tp-import" disabled onclick="document.getElementById('tp-file').click()" class="border rounded px-3 py-2 font-semibold">Nhập Excel</button>
+            <input type="file" id="tp-file" accept=".xlsx" hidden onchange="tpImport(this)">
+            <button id="tp-request" hidden onclick="tpRequestUnlock()" class="border rounded px-3 py-2 font-semibold text-blue-900">Yêu cầu mở khóa</button>
+        </div>
+        <div id="tp-thong-tin" role="status" class="text-xs text-gray-600 mb-3"></div>
+        <p id="tp-notice" role="status" class="text-xs bg-amber-50 text-amber-900 rounded mb-3 p-2" hidden></p>
+        <div class="overflow-auto border rounded" style="max-height:48vh">
+            <table class="w-full text-left text-xs">
+                <thead style="position:sticky;top:0;z-index:1" class="bg-gray-100"><tr id="tp-head"></tr></thead>
+                <tbody id="tp-students"></tbody>
+            </table>
+        </div>
+        <div class="flex flex-wrap justify-end gap-2 mt-4 text-xs">
+            <button id="tp-discard" hidden onclick="tpDiscard()" class="border rounded px-3 py-2 text-red-700">Bỏ nháp</button>
+            <button id="tp-draft" disabled onclick="saveDiemThanhPhan(true)" class="border rounded px-3 py-2 font-semibold">Lưu nháp</button>
+            <button id="tp-save" disabled onclick="saveDiemThanhPhan()" class="bg-green-700 text-white px-4 py-2 rounded font-bold">Lưu điểm thành phần</button>
+            <button id="tp-seal" disabled onclick="tpSeal()" class="bg-indigo-700 text-white px-4 py-2 rounded font-bold">Chốt điểm thành phần</button>
+            <button id="tp-submit" disabled onclick="chotDiemHocPhan()" class="bg-blue-900 text-white px-4 py-2 rounded font-bold">Tổng hợp &amp; trình phê duyệt</button>
+        </div>
+    </div>
+    <dialog id="tp-unlock" class="vnuk m-auto w-full max-w-md p-5">
+        <form onsubmit="event.preventDefault();tpSendRequest()">
+            <h3 class="font-bold text-blue-900 mb-3">Yêu cầu mở khóa điểm thành phần</h3>
+            <p id="tp-scope" class="text-sm mb-3"></p>
+            <label class="text-sm">Lý do và nội dung cần điều chỉnh
+                <textarea id="tp-reason" class="border rounded w-full p-2" required maxlength="500" rows="4"></textarea>
+            </label>
+            <div class="flex justify-end gap-2 mt-3 text-sm">
+                <button type="button" class="border rounded px-3 py-2" onclick="document.getElementById('tp-unlock').close()">Hủy</button>
+                <button class="bg-blue-900 rounded text-white px-3 py-2">Gửi yêu cầu</button>
+            </div>
+        </form>
+    </dialog>
+</section>

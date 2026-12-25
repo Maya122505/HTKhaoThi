@@ -1,0 +1,18 @@
+<!-- Header Navbar -->
+<header class="bg-white px-8 py-4 flex justify-between items-center border-b-4 border-orange-500 shadow-sm z-10 relative">
+    <div class="flex items-center gap-6 cursor-pointer" onclick="typeof navigate === 'function' ? navigate('view-home') : location.href='/'">
+        <!-- Logo -->
+        <img src="/static/khaothi_app/images/logo_vnuk.png?v=2" alt="Logo VNUK" class="h-16 w-auto object-contain select-none shrink-0">
+        <!-- Text -->
+        <div class="flex flex-col justify-center">
+            <h2 class="text-2xl font-black text-[#9e1c22] tracking-wide leading-none uppercase" style="font-family: 'Inter', sans-serif;">ĐẠI HỌC ĐÀ NẴNG</h2>
+            <h2 class="text-lg font-black text-[#9e1c22] tracking-wide leading-none mt-2.5 uppercase" style="font-family: 'Inter', sans-serif;">VIỆN NGHIÊN CỨU VÀ ĐÀO TẠO VIỆT - ANH</h2>
+        </div>
+    </div>
+    <div class="flex flex-col gap-2 text-xs">
+        {% if actor_info %}
+            {% include actor_info %}
+        {% endif %}
+        <button id="deadline-open" type="button" class="self-end px-3 py-1 text-xs font-semibold rounded border text-blue-900 bg-blue-50" aria-haspopup="dialog">Thông báo</button>
+    </div>
+</header>

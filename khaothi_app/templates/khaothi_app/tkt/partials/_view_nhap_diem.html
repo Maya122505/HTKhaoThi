@@ -1,0 +1,17 @@
+<div id="view-nhap-diem" class="view-section hidden-view animate-fade-in flex flex-col h-full w-full">
+    <div class="bg-white border rounded-lg shadow-sm p-5 mb-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xl font-bold text-blue-900">Đối soát điểm và hồi phách</h2>
+            <button type="button" onclick="loadScoreQueue()" class="border rounded px-4 py-2 text-sm font-semibold">Tải lại</button>
+        </div>
+        <label for="reconcile-bag-id" class="block font-semibold text-sm">Túi phách đã nộp đủ hai lần chấm</label>
+        <select id="reconcile-bag-id" onchange="updateScoreActions()" class="border rounded p-2 bg-white w-full text-sm"></select>
+        <p id="score-stage" class="rounded bg-blue-50 text-blue-900 text-sm p-3" role="status"></p>
+        <div class="flex flex-wrap gap-2 text-sm font-semibold">
+            <button disabled id="score-match" onclick="processScoreBag('doi-soat')" class="bg-blue-900 text-white rounded px-4 py-2 disabled:opacity-40">Đối soát</button>
+            <button disabled id="score-review" onclick="processScoreBag('ra-soat')" class="border border-amber-500 text-amber-900 rounded px-4 py-2 disabled:opacity-40">Yêu cầu rà soát điểm lệch</button>
+            <button disabled id="score-restore" onclick="processScoreBag('hoi-phach')" class="bg-[#9e1c22] rounded px-4 py-2 text-white disabled:opacity-40">Hồi phách</button>
+        </div>
+        <p id="reconcile-result" class="text-sm" role="status"></p>
+    </div>
+</div>

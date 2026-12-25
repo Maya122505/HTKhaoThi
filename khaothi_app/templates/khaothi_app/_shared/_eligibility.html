@@ -1,0 +1,235 @@
+<details id="admission-panel" class="bg-white border rounded-lg shadow-sm p-4 mb-4 text-sm" style="min-width:0;flex-shrink:0">
+    <summary class="cursor-pointer font-bold text-blue-900">{% if admission_role == 'cvht' %}Cấu hình điều kiện dự thi theo học phần{% elif admission_role == 'tkt' %}Xét điều kiện dự thi và trình danh sách{% else %}Phê duyệt và chốt danh sách dự thi{% endif %}</summary>
+    <div class="mt-4 space-y-3 text-xs">
+        <div class="flex flex-wrap gap-2 items-end">
+            <label class="font-semibold" style="max-width:100%;min-width:0">Lớp học phần
+                <select id="admission-class" class="block w-full border rounded p-2 mt-1 bg-white" style="max-width:100%"><option value="">Chọn lớp</option></select>
+            </label>
+            <button id="admission-refresh" class="border rounded px-3 py-2 font-semibold" type="button">Tải lại</button>
+        </div>
+        <p id="admission-info" role="status" class="text-slate-600"></p>
+        <div id="admission-body" hidden class="space-y-3">
+            {% if admission_role == 'cvht' %}
+            <p>Áp dụng cho tất cả lớp cùng học phần, năm học và học kỳ đã chọn. Lưu phiên bản mới sẽ yêu cầu xét lại trước khi lập lịch thường tiếp theo. Lịch đã lập được giữ nguyên.</p>
+            <label class="flex gap-2 items-center"><input id="admission-only" type="checkbox">Chỉ xét theo đăng ký lớp, vẫn yêu cầu phê duyệt</label>
+            <div id="admission-config"></div>
+            <label class="block font-semibold">Căn cứ áp dụng
+                <textarea id="admission-basis" class="block w-full border rounded p-2 mt-1" rows="2" maxlength="500"></textarea>
+            </label>
+            <button type="button" id="admission-configure" class="rounded bg-blue-900 text-white font-bold px-4 py-2">Lưu tiêu chí</button>
+            {% else %}
+            <p id="admission-basis" class="break-words"></p>
+            <p id="admission-warning" class="text-amber-900 font-semibold" role="status"></p>
+            <div class="flex flex-wrap items-center gap-3">
+                <label>Phiên bản
+                    <select id="admission-history" class="border rounded p-2 bg-white" style="max-width:100%"></select>
+                </label>
+                <label>Kết quả
+                    <select id="admission-filter" class="border rounded p-2 bg-white">
+                        <option value="">Tất cả</option><option value="true">Đủ điều kiện</option>
+                        <option value="false">Không đủ điều kiện</option><option value="null">Cần đối chiếu</option>
+                    </select>
+                </label>
+                <input id="admission-search" type="search" placeholder="Tìm theo mã hoặc tên SV" aria-label="Tìm sinh viên" class="border rounded p-2">
+            </div>
+            <p id="admission-count" class="font-semibold text-blue-900"></p>
+            <div class="overflow-auto border rounded" style="max-height:360px">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-gray-100" style="position:sticky;top:0"><tr>
+                        <th class="p-2">Mã / Sinh viên</th><th class="p-2">Căn cứ xét</th><th class="p-2">Tự động</th>
+                        <th class="p-2">Kết luận</th><th class="p-2">Lý do điều chỉnh</th>
+                    </tr></thead>
+                    <tbody id="admission-rows"></tbody>
+                </table>
+            </div>
+            {% if admission_role == 'tkt' %}
+            <button id="admission-submit" type="button" class="bg-blue-900 text-white px-4 py-2 font-bold rounded">Trình toàn bộ danh sách</button>
+            {% else %}
+            <div id="admission-decision" class="space-y-2">
+                <label>Ý kiến xử lý
+                    <textarea id="admission-note" class="block w-full border rounded p-2 mt-1" rows="2" maxlength="500"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2 justify-end">
+                    <button id="admission-reject" class="border px-4 py-2 rounded font-semibold" type="button">Trả lại</button>
+                    <button id="admission-approve" class="rounded bg-blue-900 text-white px-4 py-2 font-bold" type="button">Duyệt và chốt danh sách</button>
+                </div>
+            </div>
+            {% endif %}
+            {% endif %}
+        </div>
+        <p id="admission-error" class="font-semibold text-red-700" role="alert"></p>
+    </div>
+</details>
+<script>
+(()=>{
+    const role='{{ admission_role }}', url='/api/xet-du-thi/';
+    const el=k=>document.getElementById('admission-'+k);
+    const esc=v=>escapeHtml(String(v??''));
+    const label=v=>v===true?'Đủ điều kiện':v===false?'Không đủ điều kiện':'Cần đối chiếu';
+    const states={LEGACY:'Theo đăng ký lớp',DRAFT:'Chưa trình',PENDING:'Chờ phê duyệt',APPROVED:'Đã chốt',REJECTED:'Trả lại',STALE:'Nguồn đã thay đổi',SUPERSEDED:'Đã thay thế'};
+    let current=null,turn=0,loaded=false,dirty=false,active='',busy=false;
+    function error(e){el('error').textContent=e.message||e}
+    async function get(params){
+        return portalData(url+'?'+new URLSearchParams(params),{cache:'no-store'});
+    }
+    async function load(refresh=false){
+        if(busy)return;
+        const select=el('class'), wanted=select.value;
+        if(dirty){
+            select.value=active;
+            if(!await askAction('Bỏ các thay đổi chưa gửi để tải lại danh sách?'))return;
+        }
+        const request=++turn;
+        dirty=false;current=null;active=wanted;
+        el('body').hidden=true;error('');el('info').textContent='Đang tải…';
+        try {
+            if(refresh){
+                const list=await get({});
+                if(turn!==request)return;
+                select.replaceChildren(new Option('Chọn lớp',''),...list.map(c=>new Option(
+                    (c.pending?'[Chờ duyệt] ':'')+c.id+' · '+c.name+' · '+c.year+' · HK '+c.term,c.id)));
+                loaded=true;
+            }
+            select.value=wanted;
+            if(!select.value){el('info').textContent='Chọn lớp để kiểm tra điều kiện dự thi.';return;}
+            const data=await get({lop_hp:wanted});
+            if(turn!==request)return;
+            current=data;
+            if(role==='cvht')renderConfig(data);
+            else {
+                const history=el('history');
+                history.replaceChildren(new Option('Hiện tại',''),...data.history.map(h=>new Option('#'+h.id+' · '+states[h.status]+' · '+h.count+'/'+h.total,h.id)));
+                el('search').value='';el('filter').value='';
+                renderRows(data);
+            }
+            el('body').hidden=false;
+        }catch(e){if(turn===request){el('info').textContent='Không thể tải dữ liệu.';error(e)}}
+    }
+    function renderConfig(data){
+        el('info').textContent=(data.policy?'Phiên bản #'+data.policy:'Chưa bật xét duyệt')+' · Lớp áp dụng: '+data.scope.join(', ');
+        el('basis').value=data.basis;
+        el('only').checked=!!data.policy&&!data.columns.some(c=>c.min!=='');
+        el('config').innerHTML='<p class="mb-2">Nhập điểm tối thiểu theo thang từng cột. Để trống để bỏ qua. Sinh viên cần đạt tất cả cột đã chọn theo quy chế và có đăng ký cho phép dự thi.</p>'+
+            (data.columns.map(c=>`<label class="flex flex-wrap items-center gap-2 py-1">
+            <input type="number" step="any" min="0" max="${esc(c.max)}" value="${esc(c.min)}" data-criterion="${esc(c.id)}"
+            class="border rounded p-2 w-24" placeholder="Tối thiểu">${esc(c.name)} · /${esc(c.max)} · ${esc(c.rule||'Thiếu quy chế')}</label>`).join('')||'Học phần chưa có cột điểm thành phần.');
+        toggleCriteria();
+    }
+    function toggleCriteria(){el('config').hidden=el('only').checked}
+    function renderRows(data,past=false){
+        const item=past?data:current.history[0];
+        const state=past?data.status:data.state;
+        const editable=!past&&role==='tkt'&&data.policy&&state!=='PENDING'&&!data.blocks.length;
+        el('info').textContent=[states[state],item?'#'+item.id+' · '+item.by+' · '+new Date(item.time).toLocaleString('vi-VN'):'',
+            item?.reviewer,item?.note].filter(Boolean).join(' · ');
+        el('basis').textContent=data.basis?'Căn cứ · '+data.basis:'Chưa cấu hình xét duyệt. Lịch thường tiếp tục dùng đăng ký lớp.';
+        el('warning').textContent=past?'Bản lưu chỉ đọc.':[
+            ...data.blocks,state==='STALE'?'Cần xét và trình lại từ dữ liệu hiện tại.':'',
+            data.schedules.length?'Không thay đổi danh sách của lịch đã lập: '+data.schedules.join(', '):''
+        ].filter(Boolean).join(' ');
+        el('rows').innerHTML=data.rows.map((r,i)=>{
+            const manual=!!r.reason;
+            return `<tr class="border-b" data-index="${i}" data-result="${r.result}">
+                <td class="p-2">${esc(r.id)}<br>${esc(r.name)}<br>${esc(r.rule)}</td>
+                <td class="p-2">${r.checks.map(esc).join('<br>')}</td>
+                <td class="p-2">${label(r.auto)}</td>
+                <td class="p-2">${editable?`<select class="border rounded p-2 bg-white" aria-label="Kết luận ${esc(r.id)}">
+                    <option value="">Theo tự động</option><option value="true" ${manual&&r.result?'selected':''}>Cho dự thi</option>
+                    <option value="false" ${manual&&!r.result?'selected':''}>Không cho dự thi</option></select>`:label(r.result)}</td>
+                <td class="p-2">${editable?`<input class="border rounded p-2" aria-label="Lý do ${esc(r.id)}" maxlength="500" placeholder="Căn cứ điều chỉnh" value="${esc(r.reason)}" ${manual?'':'disabled'}>`:esc(r.reason||'—')}</td></tr>`;
+        }).join('');
+        if(role==='tkt')el('submit').hidden=!editable;
+        if(role==='ldp'){
+            el('decision').hidden=past||state!=='PENDING';
+            el('note').value='';
+        }
+        filterRows();
+    }
+    function filterRows(){
+        let yes=0,no=0,unknown=0,visible=0,manual=0;
+        const q=el('search').value.trim().toLowerCase(), status=el('filter').value;
+        for(const row of el('rows').rows){
+            const result=row.dataset.result;
+            if(row.querySelector('select')?.value || (!row.querySelector('select') && row.cells[4].textContent!=='—'))manual++;
+            if(result==='true')yes++;else if(result==='false')no++;else unknown++;
+            row.hidden=(status!==''&&status!==result)||!row.cells[0].textContent.toLowerCase().includes(q);
+            if(!row.hidden)visible++;
+        }
+        el('count').textContent=`Đủ điều kiện ${yes} · Không đủ ${no} · Cần đối chiếu ${unknown} · Điều chỉnh ${manual} · Hiển thị ${visible}/${yes+no+unknown}`;
+    }
+    async function post(payload,question,password=false){
+        if(!current||busy)return;
+        const saved=current,course=active;
+        const answer=await askAction(question,password);
+        if(!answer||current!==saved||course!==active)return;
+        busy=true;el('panel').inert=true;error('');
+        try{
+            const result=await portalData(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                body:JSON.stringify({lop_hp:course,version:saved.version,...payload,...(password?{password:answer}:{})})});
+            dirty=false;busy=false;
+            showGlobalToast('Đã cập nhật xét dự thi',course+' · #'+result.id);
+            await load(true);
+            window.refreshOpenReadiness?.();
+            if(role==='ldp')window.loadCourseGradeApprovals?.();
+        }catch(e){error(e);showGlobalToast('Không thể cập nhật',e.message,'error')}
+        finally{busy=false;el('panel').inert=false}
+    }
+    el('panel').addEventListener('toggle',()=>{if(el('panel').open&&!loaded)load(true)});
+    el('class').onchange=()=>load();
+    el('refresh').onclick=()=>load(true);
+    el('body').addEventListener('input',ev=>{if(!['admission-filter','admission-search','admission-history'].includes(ev.target.id))dirty=true});
+    if(role==='cvht'){
+        el('only').onchange=toggleCriteria;
+        el('configure').onclick=()=>{
+            const only=el('only').checked;
+            const inputs=Array.from(el('config').querySelectorAll('input'));
+            if(!only&&inputs.some(i=>!i.reportValidity()))return;
+            const criteria=only?[]:inputs.filter(i=>i.value!=='').map(i=>({id:i.dataset.criterion,min:i.value}));
+            const basis=el('basis').value.trim();
+            if(!basis||(!only&&!criteria.length))return error('Chọn tiêu chí và ghi căn cứ áp dụng.');
+            post({action:'configure',basis,criteria,registration_only:only},'Áp dụng cho '+current.scope.length+' lớp của học phần trong học kỳ này? Các lớp phải được xét duyệt trước khi xếp lịch thường mới.');
+        };
+    }else{
+        el('search').oninput=el('filter').onchange=filterRows;
+        el('history').onchange=async()=>{
+            const id=el('history').value;
+            if(dirty&&!await askAction('Bỏ thay đổi chưa gửi để xem lịch sử?')){el('history').value='';return;}
+            dirty=false;error('');
+            const seq=++turn;
+            el('rows').replaceChildren();
+            el(role==='tkt'?'submit':'decision').hidden=true;
+            try{
+                const data=id?await get({lop_hp:active,review:id}):current;
+                if(seq===turn)renderRows(data,!!id);
+            }catch(e){if(seq===turn)error(e)}
+        };
+        if(role==='tkt'){
+            el('rows').onchange=e=>{
+                if(e.target.tagName!=='SELECT')return;
+                const row=e.target.closest('tr'),value=e.target.value;
+                row.querySelector('input').disabled=!value;
+                row.dataset.result=value||String(current.rows[row.dataset.index].auto);
+                filterRows();
+            };
+            el('submit').onclick=()=>{
+                const overrides=[];
+                for(const row of el('rows').rows){
+                    const r=current.rows[row.dataset.index], value=row.querySelector('select').value;
+                    const reason=row.querySelector('input').value.trim();
+                    if(!value&&r.auto===null)return error(r.id+' cần kết luận thủ công hoặc bổ sung dữ liệu.');
+                    if(value&&!reason)return error('Nhập căn cứ điều chỉnh cho '+r.id+'.');
+                    if(value)overrides.push({id:r.id,result:value==='true',reason});
+                }
+                post({action:'submit',overrides},'Trình toàn bộ '+current.rows.length+' lượt, gồm '+overrides.length+' điều chỉnh? Trong khi chờ duyệt, lớp chưa thể xếp lịch thường mới.');
+            };
+        }else{
+            for(const action of ['approve','reject'])el(action).onclick=()=>{
+                const note=el('note').value.trim();
+                if(!note)return error('Nhập ý kiến xử lý.');
+                const item=current.history[0];
+                post({action,id:item.id,note},(action==='approve'?'Duyệt và chốt':'Trả lại')+' lớp '+active+' · '+item.count+'/'+item.total+' đủ điều kiện. Nhập mật khẩu xác nhận.',true);
+            };
+        }
+    }
+})();
+</script>

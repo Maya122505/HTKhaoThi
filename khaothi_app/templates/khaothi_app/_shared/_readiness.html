@@ -1,0 +1,131 @@
+<details id="prep-panel" class="mb-5 rounded-lg bg-white border border-gray-200 shadow-sm text-sm" data-role="{{ prep_role }}">
+    <summary class="cursor-pointer px-5 py-4 text-blue-900 font-bold">Kiểm tra trước kỳ thi</summary>
+    <div class="px-5 pb-5 space-y-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <label class="font-semibold">Phạm vi
+                <select id="prep-exam" class="ml-2 p-2 max-w-full bg-white border rounded"><option value="">Danh mục chung</option></select>
+            </label>
+            <button id="prep-refresh" type="button" class="rounded px-4 py-2 text-white font-semibold bg-blue-900">Kiểm tra lại</button>
+            <input id="prep-filter" class="border rounded p-2" type="search" placeholder="Tìm mã hoặc nội dung" aria-label="Lọc cảnh báo">
+        </div>
+        <p class="text-xs text-gray-600">Danh mục chung kiểm tra lớp và phòng khả dụng. Chọn kỳ thi để đối chiếu thêm ca, lịch, danh sách dự thi và giám thị. Lớp cùng học kỳ, năm học có thể thuộc đợt thi khác.</p>
+        <p id="prep-status" role="status" class="font-semibold text-blue-900"></p>
+        <div class="max-h-80 overflow-auto border rounded" id="prep-list" hidden>
+            <table class="w-full text-left text-sm">
+                <thead class="sticky top-0 bg-gray-100 text-gray-700"><tr>
+                    <th class="p-3">Mức độ</th><th class="p-3">Mã</th><th class="p-3">Nội dung</th><th class="p-3">Xử lý</th>
+                </tr></thead>
+                <tbody id="prep-rows" class="divide-y divide-gray-100"></tbody>
+            </table>
+        </div>
+    </div>
+</details>
+<script>
+(() => {
+    const el = id => document.getElementById('prep-' + id);
+    const catalog = el('panel').dataset.role === 'cvht';
+    const catalogs = {'phong-thi':'Phòng thi', 'lop-hoc-phan':'Lớp học phần', 'dang-ky':'Đăng ký'};
+    const routes = {
+        paper:['Đề thi và in sao'],
+        shift:['Ca thi', 'view-ky-thi', 'ct-kythi-select'],
+        schedule:['Lập lịch', 'view-danh-sach-lich', 'dsl-lich-kythi'],
+        roster:['Danh sách thi', 'view-danh-sach-lich', 'dsl-roster-exam'],
+        staff:['Phân công', 'view-gio-coi', 'cbct-exam']
+    };
+    let sequence = 0, report;
+    async function resolveIssue(item, exam) {
+        if (catalog) {
+            const select = catalogEl('select');
+            if (select.disabled) throw Error('Vui lòng tải lại cấu hình danh mục.');
+            select.value = item.action;
+            switchCatalog(item.target);
+            select.focus();
+            select.scrollIntoView({block:'center'});
+            return;
+        }
+        if (item.action === 'paper') {
+            window.location.href='/tkt/de-thi/?'+new URLSearchParams({ky_thi:exam});
+            return;
+        }
+        const [,view,id] = routes[item.action];
+        await navigate(view);
+        const field = document.getElementById(id);
+        field.value = ['shift','schedule'].includes(item.action) ? exam : item.target;
+        if (!field.value) throw Error('Dữ liệu đã thay đổi. Vui lòng kiểm tra lại.');
+        if (item.action === 'schedule') {
+            switchDslTab('lich');
+            populateCaThiDropdown();
+            if (item.code === 'UNSCHEDULED') {
+                document.getElementById('dsl-lich-subject').value = item.target;
+                updateScheduleOptions();
+            }
+        } else if (item.action === 'roster') {
+            switchDslTab('ds');
+            await loadDanhSachDuThi();
+        }
+        field.focus();
+    }
+    function render() {
+        if (!report) return;
+        const query = el('filter').value.trim().toLowerCase();
+        const rows = report.issues.filter(i => (i.key+' '+i.message).toLowerCase().includes(query));
+        const review = report.issues.filter(i=>i.review).length;
+        const scope = report.classes+' lớp'+(el('exam').value ? ' · '+report.schedules+' lịch thi' : '');
+        el('status').textContent = scope + (report.issues.length
+            ? ' · '+(report.issues.length-review)+' cần xử lý · '+review+' cần xác minh'
+            : ' · Không phát hiện vấn đề trong phạm vi kiểm tra')
+            + (query ? ' · '+rows.length+' kết quả lọc' : '');
+        el('list').hidden = !rows.length;
+        el('rows').replaceChildren();
+        for (const issue of rows) {
+            const row = el('rows').insertRow();
+            for (const text of [issue.review ? 'Xác minh' : 'Cần xử lý', issue.key, issue.message]) {
+                const cell = row.insertCell();
+                cell.textContent = text;
+                cell.className = 'p-3';
+            }
+            row.cells[0].className += issue.review ? ' text-amber-800' : ' text-red-800 font-semibold';
+            const action = row.insertCell();
+            action.className = 'p-3';
+            const label = catalog ? catalogs[issue.action] : routes[issue.action]?.[0];
+            if (!label) {
+                action.textContent = catalog ? 'TKT · '+routes[issue.action][0] : 'CVHT · '+catalogs[issue.action];
+                continue;
+            }
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.className = 'text-blue-800 underline font-semibold';
+            button.onclick = () => resolveIssue(issue, el('exam').value)
+                .catch(error => showGlobalToast('Lỗi', error.message, 'error'));
+            action.append(button);
+        }
+    }
+    async function refresh() {
+        const seq = ++sequence;
+        const exam = el('exam').value;
+        report = null;
+        el('list').hidden = true;
+        el('rows').replaceChildren();
+        el('status').textContent = 'Đang kiểm tra…';
+        try {
+            const result = await portalData('/tkt/api/san-sang/?'+new URLSearchParams({ky_thi:exam}), {cache:'no-store'});
+            if (seq !== sequence) return;
+            el('exam').replaceChildren(new Option('Danh mục chung',''));
+            for (const e of result.exams) {
+                el('exam').add(new Option([e.ten_ky_thi,e.nam_hoc,e.hoc_ky,e.dot_thi].filter(Boolean).join(' · '),e.ma_ky_thi));
+            }
+            el('exam').value = exam;
+            report = result;
+            render();
+        } catch (error) {
+            if (seq === sequence) el('status').textContent = error.message;
+        }
+    }
+    el('panel').ontoggle = () => { if (el('panel').open) refresh(); };
+    el('exam').onchange = () => { el('filter').value = ''; refresh(); };
+    el('refresh').onclick = refresh;
+    el('filter').oninput = render;
+    window.refreshOpenReadiness = () => { if (el('panel').open) return refresh(); };
+})();
+</script>

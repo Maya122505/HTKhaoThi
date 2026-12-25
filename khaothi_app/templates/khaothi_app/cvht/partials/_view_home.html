@@ -1,0 +1,77 @@
+<div id="view-home" class="view-section hidden-view animate-fade-in flex flex-col h-full">
+    <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6">
+        <div>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2">
+                <i data-lucide="shield" class="text-blue-600"></i> Dashboard Chuyên viên Hệ thống
+            </h2>
+        </div>
+        <div class="text-sm font-semibold text-gray-600 bg-white border border-gray-200 px-4 py-2 rounded shadow-sm flex items-center gap-2">
+            <i data-lucide="calendar-clock" class="w-4 h-4 text-red-700"></i> Phiên làm việc: <span class="text-[#9e1c22] font-bold">{{ request.user.username }}</span>
+        </div>
+    </div>
+
+    <!-- Quick Stats Cards (Synced Design System) -->
+    <div class="grid grid-cols-3 gap-6 mb-6">
+        <div class="bg-white rounded-lg p-5 border border-l-4 border-l-blue-600 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Học phần</div>
+                <div class="bg-blue-50 p-2.5 rounded text-blue-600"><i data-lucide="database" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-2xl font-black text-gray-800"><span id="cv-subjects">—</span></div>
+            <div class="text-xs text-blue-600 mt-2 font-medium flex items-center gap-1">
+                <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Trong danh mục
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg p-5 border border-l-4 border-l-green-600 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Phòng thi</div>
+                <div class="bg-green-50 p-2.5 rounded text-green-600"><i data-lucide="shield-check" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-2xl font-black text-gray-800"><span id="cv-rooms">—</span></div>
+            <div class="text-xs text-green-600 mt-2 font-medium flex items-center gap-1">
+                <i data-lucide="lock" class="w-3.5 h-3.5"></i> Trong danh mục
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg p-5 border border-l-4 border-l-orange-500 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+            <div class="flex justify-between items-start mb-4">
+                <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Nhật ký sự kiện</div>
+                <div class="bg-orange-50 p-2.5 rounded text-orange-600"><i data-lucide="history" class="w-5 h-5"></i></div>
+            </div>
+            <div class="text-3xl font-black text-gray-800" id="dash-log-count">—</div>
+            <div class="text-xs text-orange-600 mt-2 font-medium flex items-center gap-1">
+                <i data-lucide="list-filter" class="w-3.5 h-3.5"></i> Tối đa 50 sự kiện mới nhất
+            </div>
+        </div>
+    </div>
+
+    <!-- Audit Logs Table (Synced Design System) -->
+    {% include 'khaothi_app/cvht/partials/_operations.html' %}
+    <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-6 flex flex-col flex-1">
+        <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
+            <h3 class="font-bold text-gray-800 text-base flex items-center gap-2">
+                <i data-lucide="list" class="w-4 h-4 text-blue-600"></i> Nhật ký Truy cập & Thao tác Hệ thống
+            </h3>
+            <button onclick="refreshLogs()" class="text-red-700 hover:text-red-900 font-bold text-xs flex items-center gap-1 cursor-pointer">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i> Làm mới
+            </button>
+        </div>
+
+        <div class="overflow-x-auto flex-1">
+            <table class="w-full text-left text-xs border-collapse">
+                <thead class="bg-gray-100 text-gray-700 border-b">
+                    <tr>
+                        <th class="px-4 py-3 font-bold">Thời gian</th>
+                        <th class="px-4 py-3 font-bold">Tài khoản / Người thực hiện</th>
+                        <th class="px-4 py-3 font-bold">Hành động ghi nhận</th>
+                        <th class="px-4 py-3 font-bold text-center">Địa chỉ IP</th>
+                    </tr>
+                </thead>
+                <tbody id="dash-audit-logs-tbody" class="divide-y divide-gray-100 font-sans">
+                    <!-- Filled by JS -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,131 @@
+<details id="close-panel" class="mb-5 bg-white rounded-lg shadow-sm border border-gray-200 text-sm">
+    <summary class="font-bold text-blue-900 px-5 py-4 cursor-pointer">Kết thúc kỳ thi và lưu trữ</summary>
+    <div class="px-5 pb-5 space-y-4">
+        <div class="flex gap-3 items-center flex-wrap">
+            <label class="font-semibold">Kỳ thi
+                <select id="close-exam" class="p-2 border rounded bg-white max-w-full"></select>
+            </label>
+            <button id="close-refresh" type="button" class="bg-blue-900 text-white px-4 py-2 rounded font-semibold">Kiểm tra lại</button>
+        </div>
+        <p class="text-blue-900 font-semibold" id="close-status" role="status"></p>
+        <div id="close-data" hidden>
+            <div id="close-counts" class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3"></div>
+            <p id="close-cutoff" class="text-xs text-gray-600 mb-3"></p>
+            <div id="close-issues" class="max-h-72 overflow-auto divide-y rounded border mb-4"></div>
+            {% if close_role == 'ldp' %}
+            <div class="space-y-3 mb-4">
+                <textarea id="close-note" maxlength="2000" aria-label="Ghi chú xác minh hoặc lý do mở lại" placeholder="Ghi kết quả xác minh cảnh báo hoặc lý do mở lại kỳ" rows="2" class="border rounded w-full p-2"></textarea>
+                <button id="close-confirm" type="button" class="bg-[#9e1c22] text-white rounded font-semibold px-4 py-2" disabled></button>
+            </div>
+            {% else %}
+            <p class="text-gray-600 mb-4">LĐP xác nhận kết thúc hoặc mở lại kỳ thi.</p>
+            {% endif %}
+            <h3 class="font-bold text-blue-900 border-t pt-3">Lịch sử đóng kỳ</h3>
+            <p class="text-xs text-gray-600 my-2">Bản lưu JSON có mã sinh viên và điểm thi. Chỉ sử dụng trong phạm vi nghiệp vụ được phép. Tệp minh chứng vẫn nằm trong hồ sơ gốc.</p>
+            <div id="close-history" class="divide-y"></div>
+        </div>
+    </div>
+</details>
+<script>
+(() => {
+    const el=id=>document.getElementById('close-'+id);
+    const api='/ldp/api/ket-thuc-ky/';
+    const date=value=>new Date(value).toLocaleString('vi-VN');
+    const labels={schedules:'Lịch thi',roster:'Lượt dự thi',bags:'Túi phách',appeals:'Đơn phúc khảo',
+                  receipts:'Phiếu giao nhận',incidents:'Sự cố',papers:'Đề thi',batches:'Đợt in'};
+    const states={MoiTao:'Mới tạo',DangDienRa:'Đang diễn ra',DaPheDuyet:'Đã phê duyệt',DaKetThuc:'Đã kết thúc'};
+    let seq=0, report=null, busy=false;
+    function line(parent,text,style){
+        const p=document.createElement('p');
+        p.className=style;
+        p.textContent=text;
+        el(parent).append(p);
+        return p;
+    }
+    function show(data){
+        report=data;
+        const closed=data.status==='DaKetThuc';
+        const blockers=data.issues.filter(i=>!i.warning).length;
+        const warnings=data.issues.length-blockers;
+        el('status').textContent=states[data.status]+' · '+(closed?'Số liệu tại thời điểm đóng kỳ':blockers+' mục chưa hoàn tất · '+warnings+' cảnh báo');
+        el('counts').replaceChildren();
+        for(const [key,label] of Object.entries(labels))line('counts',label+' · '+data.counts[key],'rounded bg-blue-50 text-blue-900 px-3 py-2 font-semibold');
+        el('cutoff').textContent=data.cutoff?'Hạn nhận phúc khảo · '+date(data.cutoff):'Chưa cấu hình hạn nhận phúc khảo.';
+        el('issues').replaceChildren();
+        if(!data.issues.length)line('issues','Không còn tồn đọng trong các mục đã kiểm tra.','text-green-800 p-3');
+        for(const issue of data.issues){
+            line('issues',[(issue.warning?'Xác minh':'Cần xử lý'),issue.key,issue.message].join(' · '),
+                 issue.warning?'bg-amber-50 text-amber-900 p-3':'text-red-800 p-3');
+        }
+        if(el('confirm')){
+            const approval=['MoiTao','DangDienRa'].includes(data.status);
+            el('confirm').disabled=closed?!data.history.some(h=>!h.reopened_at):!approval&&!!blockers;
+            el('confirm').textContent=closed?'Mở lại kỳ thi':approval?'Phê duyệt kỳ thi':'Kết thúc và lưu hồ sơ';
+            el('note').hidden=approval;
+        }
+        el('history').replaceChildren();
+        if(!data.history.length)line('history','Chưa có bản lưu.','text-gray-500');
+        for(const item of data.history){
+            const row=line('history',['#'+item.id,date(item.closed_at),item.closed_by,item.note,
+                item.reopened_at?'Mở lại '+date(item.reopened_at)+' · '+item.reopened_by+' · '+item.reason:'Đang khóa'].filter(Boolean).join(' · '),'py-3 break-words');
+            const link=document.createElement('a');
+            link.href='/ldp/api/luu-tru/'+item.id+'/';
+            link.className='ml-3 text-blue-800 underline font-semibold';
+            link.textContent='Tải bản lưu JSON';
+            row.append(link);
+        }
+        el('data').hidden=false;
+    }
+    async function load(refresh){
+        const req=++seq;
+        const field=el('exam');
+        const key=field.value;
+        report=null;
+        el('data').hidden=true;
+        el('status').textContent='Đang kiểm tra…';
+        try{
+            if(refresh){
+                const exams=await portalData(api,{cache:'no-store'});
+                if(req!==seq)return;
+                field.replaceChildren(...exams.map(e=>new Option([e.ten_ky_thi,e.nam_hoc,e.hoc_ky,e.dot_thi].filter(Boolean).join(' · '),e.ma_ky_thi)));
+                if(exams.some(e=>e.ma_ky_thi===key))field.value=key;
+            }
+            if(!field.value){el('status').textContent='Chưa có kỳ thi.';return;}
+            const data=await portalData(api+'?'+new URLSearchParams({ky_thi:field.value}),{cache:'no-store'});
+            if(req===seq)show(data);
+        }catch(error){if(req===seq)el('status').textContent=error.message;}
+    }
+    async function commit(){
+        if(busy||!report||el('confirm').disabled)return;
+        const action=report.status==='DaKetThuc'?'reopen':report.status==='DaPheDuyet'?'close':'approve';
+        const note=el('note').value.trim();
+        if(!note && (action==='reopen'||(action==='close'&&report.issues.length))){
+            el('note').focus();
+            return showGlobalToast('Cần ghi chú',action==='reopen'?'Nhập lý do mở lại kỳ.':'Ghi kết quả xác minh các cảnh báo.','warning');
+        }
+        const field=el('exam');
+        const name=field.selectedOptions[0].text;
+        const message={approve:'Phê duyệt kỳ thi ',close:'Khóa hồ sơ và lưu số liệu kỳ thi ',reopen:'Mở lại kỳ thi và giữ bản lưu cũ của '};
+        const password=await askAction(message[action]+name+'?',action!=='approve');
+        if(!password)return;
+        busy=field.disabled=el('confirm').disabled=el('refresh').disabled=true;
+        try{
+            const body={ma_ky_thi:field.value};
+            if(action!=='approve')Object.assign(body,{ky_thi:field.value,action,version:report.version,password,note});
+            await portalData(action==='approve'?'/ldp/api/ky-thi/phe-duyet/':api,{
+                method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                body:JSON.stringify(body)});
+            el('note').value='';
+            showGlobalToast('Đã cập nhật kỳ thi',name);
+        }catch(error){showGlobalToast('Không thể cập nhật',error.message,'error');}
+        finally{
+            busy=field.disabled=el('refresh').disabled=false;
+            await load(true);
+        }
+    }
+    el('panel').ontoggle=()=>{if(el('panel').open&&!busy)load(true);};
+    el('exam').onchange=()=>{if(el('note'))el('note').value='';load(false);};
+    el('refresh').onclick=()=>load(true);
+    if(el('confirm'))el('confirm').onclick=commit;
+})();
+</script>

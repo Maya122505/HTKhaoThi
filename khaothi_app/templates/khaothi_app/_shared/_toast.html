@@ -1,0 +1,61 @@
+<style>
+body>header{gap:1rem;flex-wrap:wrap}
+body>nav{flex-wrap:wrap}
+.nav-btn{min-height:44px}
+main{min-width:0}
+:is(input,select,textarea,button,a):focus-visible{outline:2px solid #005691;outline-offset:2px}
+button:disabled{opacity:.55;cursor:not-allowed}
+[id*="modal"].fixed.inset-0{background:rgb(15 23 42/.5);padding:1rem;overflow:auto;z-index:100}
+[id*="modal"].fixed.inset-0>.bg-white,dialog.vnuk{border-radius:12px;max-height:92dvh;overflow:auto;box-shadow:0 18px 60px #0f172a33}
+#vnuk-notices{pointer-events:none}
+#vnuk-notices button{pointer-events:auto}
+dialog.vnuk::backdrop{background:rgb(15 23 42/.5)}
+</style>
+<div hidden>{% csrf_token %}</div>
+<div id="vnuk-notices" class="fixed bottom-4 right-4 space-y-2" style="z-index:9999;width:min(24rem,calc(100vw - 2rem))" aria-live="polite"></div>
+<dialog id="vnuk-dialog" class="vnuk m-auto w-full max-w-md p-5">
+<form method="dialog">
+<h2 class="font-bold text-blue-950 border-b pb-3" id="vnuk-title">Xác nhận thao tác</h2>
+<p class="my-4 text-sm" id="vnuk-question"></p>
+<input type="password" autocomplete="current-password" aria-label="Mật khẩu" class="border rounded p-2 w-full mb-3">
+<div class="flex justify-end gap-2 text-sm"><button value="cancel" type="button" class="border rounded px-4 py-2">Hủy</button><button value="ok" class="bg-[#9e1c22] text-white rounded px-4 py-2">Xác nhận</button></div>
+</form></dialog>
+<script>
+window.getCookie = name => name === 'csrftoken' ? document.querySelector('[name=csrfmiddlewaretoken]').value : document.cookie.split('; ').find(v=>v.startsWith(name+'='))?.slice(name.length+1);
+window.escapeHtml = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+function showGlobalToast(title,msg,type='success'){
+ const host=document.getElementById('vnuk-notices'), card=document.createElement('div');
+ card.className='flex gap-3 bg-white rounded-lg shadow-xl p-4 text-sm border';
+ card.style.borderLeft='5px solid '+({error:'#b91c1c',warning:'#b45309',info:'#005691',success:'#15803d'}[type]||'#005691');
+ card.setAttribute('role',type==='error'?'alert':'status');
+ card.innerHTML='<div class="flex-1 break-words"><strong></strong><p class="mt-1 text-slate-600"></p></div><button aria-label="Đóng thông báo" class="self-start">×</button>';
+ card.querySelector('strong').textContent=title;
+ card.querySelector('p').textContent=msg||'';
+ card.querySelector('button').onclick=()=>card.remove();
+ host.append(card);
+ if(host.children.length>4)host.firstElementChild.remove();
+ setTimeout(()=>card.remove(),type==='error'?9000:5000);
+}
+function askAction(message,password=false){
+ const dialog=document.getElementById('vnuk-dialog'), input=dialog.querySelector('input');
+ if(dialog.open)return Promise.resolve(null);
+ dialog.returnValue='';
+ dialog.setAttribute('aria-labelledby','vnuk-title');
+ dialog.querySelector('p').textContent=message;
+ input.hidden=input.disabled=!password;
+ input.required=password;
+ dialog.querySelector('[value=cancel]').onclick=()=>dialog.close('cancel');
+ return new Promise(resolve=>{
+ dialog.onclose=()=>{resolve(dialog.returnValue==='ok'?(password?input.value:true):null);input.value=''};
+ dialog.showModal();
+ });
+}
+async function portalData(url,options){
+ const response=await fetch(url,options);
+ if(response.redirected)throw Error('Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.');
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||data===null)throw Error(data?.error||data?.detail||'Không tải được dữ liệu. Vui lòng thử lại.');
+ return data;
+}
+document.addEventListener('DOMContentLoaded',()=>window.lucide?.createIcons());
+</script>

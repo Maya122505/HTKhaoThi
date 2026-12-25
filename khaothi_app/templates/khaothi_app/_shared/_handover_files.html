@@ -1,0 +1,42 @@
+<script>
+function bindHandoverFiles(prefix, receipt) {
+    const element = suffix => document.getElementById(prefix + 'gn-detail-' + suffix);
+    const status = element('status');
+    status.textContent = receipt.status || receipt.trang_thai || 'Chưa có trạng thái';
+    const colors = ['DaHuy', 'Đã hủy'].includes(receipt.trang_thai)
+        ? 'bg-red-100 text-red-800' : ['DaHoanTat', 'Đã hoàn tất'].includes(receipt.trang_thai)
+        ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800';
+    status.className = 'px-3 py-1 rounded-full text-xs font-bold ' + colors;
+    const print = element('pdf-link');
+    const link = element('attachment-link');
+    const file = receipt.attachment;
+    const id = receipt.ma_phieu || receipt.id;
+    print.href = "{% url 'export_pdf' %}?id=" + encodeURIComponent(id);
+    link.removeAttribute('href');
+    link.onclick = null;
+    link.style.display = file?.url ? '' : 'none';
+    element('attachment-name').textContent = file?.name || '';
+    element('attachment-empty').hidden = !!file?.url;
+    if (!file?.url) return;
+
+    link.href = file.url;
+    link.onclick = async event => {
+        event.preventDefault();
+        try {
+            const response = await fetch(file.url, {cache: 'no-store'});
+            if (response.status === 401 || response.redirected) throw Error('Vui lòng đăng nhập lại.');
+            if (!response.ok || !response.headers.get('Content-Disposition')?.startsWith('attachment')) {
+                throw Error('Tệp không còn khả dụng hoặc bạn không có quyền tải.');
+            }
+            const download = document.createElement('a');
+            download.href = URL.createObjectURL(await response.blob());
+            download.download = file.name;
+            download.click();
+            setTimeout(() => URL.revokeObjectURL(download.href), 30000);
+        } catch (error) {
+            showGlobalToast('Không tải được biên bản', error instanceof TypeError
+                ? 'Kiểm tra kết nối và thử lại.' : error.message, 'error');
+        }
+    };
+}
+</script>

@@ -1,0 +1,540 @@
+{% extends 'khaothi_app/_shared/base.html' %}
+{% block title %}Thư ký coi thi · VNUK{% endblock %}
+{% block content %}
+{% include 'khaothi_app/_shared/_header.html' with actor_info='khaothi_app/tkcoithi/_actor_info.html' %}
+<nav class="bg-[#9e1c22] text-white px-8 flex relative z-50 shadow-md">
+        <button id="nav-btn-home" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-home')">Giám sát Phòng thi</button>
+        <button id="nav-btn-diem-danh" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-diem-danh')">Điểm danh thí sinh</button>
+        <button id="nav-btn-thay-the" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-thay-the')">Thay giám thị khẩn cấp</button>
+        <button id="nav-btn-su-co" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-su-co')">Báo cáo Sự cố / Biên bản</button>
+        <a class="nav-btn px-4 py-3 text-sm font-semibold hover:bg-red-800" href="{% url 'tkt:dashboard' %}">Về Tổ Khảo thí</a>
+    </nav>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-[1500px] mx-auto w-full p-6 relative">
+        <div id="view-home" class="view-section animate-fade-in flex flex-col h-full">
+            <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="monitor" class="text-blue-600"></i> Giám sát Trạng thái ca thi trực tuyến</h2>
+                </div>
+            </div>
+
+            <div class="bg-white border rounded-lg shadow-sm overflow-hidden mb-6">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-gray-100 font-bold text-gray-700 border-b">
+                        <tr>
+                            <th class="px-6 py-3.5">Mã lớp học phần</th>
+                            <th class="px-6 py-3.5">Học phần thi</th>
+                            <th class="px-6 py-3.5 text-center">Số bài / sĩ số</th>
+                            <th class="px-6 py-3.5 text-center">Trạng thái phòng</th>
+                            <th class="px-6 py-3.5 text-right">Hành động</th>
+                        </tr>
+                    </thead>
+                    <tbody id="phong-tbody" class="divide-y divide-gray-100 font-sans">
+                        <!-- Filled by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="view-diem-danh" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+            <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6"><div><h2 class="text-2xl font-bold text-blue-900">Điểm danh thí sinh</h2><p class="text-xs text-gray-500 mt-1">Cập nhật trực tiếp trạng thái dự thi theo từng lịch thi.</p></div><button onclick="loadAttendance()" class="bg-blue-900 text-white px-4 py-2 rounded text-xs font-bold">LÀM MỚI</button></div>
+            <div class="bg-white border rounded-lg shadow-sm p-5"><div class="flex gap-3 mb-5"><select id="attendance-exam" onchange="resetAttendance()" class="border rounded p-2 text-sm flex-1"><option value="">Chọn lịch thi</option></select><button onclick="loadAttendance()" class="bg-indigo-700 text-white px-4 py-2 rounded text-xs font-bold">TẢI DANH SÁCH</button><button id="attendance-save" disabled onclick="saveAttendance()" class="bg-green-700 text-white px-4 py-2 rounded text-xs font-bold">LƯU ĐIỂM DANH</button></div><div class="overflow-auto"><table class="w-full text-left text-xs"><thead class="bg-gray-100"><tr><th class="p-3">SBD</th><th class="p-3">Mã SV</th><th class="p-3">Họ tên</th><th class="p-3">Trạng thái</th></tr></thead><tbody id="attendance-tbody"><tr><td colspan="4" class="p-6 text-center text-gray-400">Chọn lịch thi để tải danh sách.</td></tr></tbody></table></div></div>
+            <section class="mt-5 bg-white border rounded-lg shadow-sm p-5">
+                <h3 class="font-bold text-sm text-blue-900 mb-3">Ghi nhận hồ sơ vắng thi có lý do</h3>
+                <p class="text-xs text-gray-600 mb-3">Chỉ ghi nhận hồ sơ; việc chấp nhận lý do do vai trò xét duyệt xử lý. Không nhập hồ sơ thay cho trạng thái điểm danh Vắng. Chọn thí sinh để xem hạn theo lịch nghỉ và cấu hình hiện hành.</p>
+                <div class="grid md:grid-cols-3 gap-3"><select id="absence-student" class="border rounded p-2 text-xs"><option value="">Chọn thí sinh vắng trong danh sách đã tải</option></select><input id="absence-evidence" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" class="border rounded p-2 text-xs"><button onclick="createAbsenceCase()" class="bg-amber-700 text-white rounded px-3 py-2 text-xs font-bold">TẠO HỒ SƠ XÉT</button></div>
+                <p id="absence-deadline-note" class="text-xs text-amber-800 mt-2" aria-live="polite"></p>
+                <textarea id="absence-reason" class="border rounded p-2 text-xs w-full mt-3" rows="2" placeholder="Lý do do người nộp hồ sơ cung cấp"></textarea>
+                <div class="flex gap-2 mt-3"><select id="absence-case-select" class="border rounded p-2 text-xs flex-1"><option value="">Chọn hồ sơ đã được chấp nhận</option></select><select id="absence-target-exam" class="border rounded p-2 text-xs flex-1"><option value="">Chọn lịch thi khác cùng lớp học phần</option></select><input id="absence-target-sbd" class="border rounded p-2 text-xs w-36" placeholder="SBD đợt khác"><button onclick="assignReplacementExam()" class="bg-indigo-700 text-white rounded px-3 py-2 text-xs font-bold">BỐ TRÍ ĐỢT ĐÁNH GIÁ KHÁC</button></div>
+                <div class="overflow-auto mt-4"><table class="w-full text-left text-xs"><thead class="bg-gray-100"><tr><th class="p-2">Mã hồ sơ</th><th class="p-2">Sinh viên</th><th class="p-2">Lý do</th><th class="p-2">Hạn nộp</th><th class="p-2">Trạng thái xét</th><th class="p-2">Lịch khác</th></tr></thead><tbody id="absence-cases-tbody"><tr><td colspan="6" class="p-5 text-center text-gray-400">Chưa tải hồ sơ.</td></tr></tbody></table></div>
+            </section>
+        </div>
+
+        <!-- VIEW: THAY GIÁM THỊ KHẨN CẤP -->
+        <div id="view-thay-the" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+            <h2 class="text-xl font-bold text-blue-900 mb-4 pb-2 border-b flex items-center gap-2"><i data-lucide="user-minus"></i> Khai báo Thay đổi Giám thị khẩn cấp</h2>
+            
+            <div class="grid grid-cols-3 gap-6">
+                <div class="col-span-1 bg-white p-6 border rounded-lg shadow-sm text-xs flex flex-col gap-4 font-sans">
+                    <h3 class="font-bold text-slate-800 text-sm pb-2 border-b">Khai báo vắng mặt / Đi muộn</h3>
+                    
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Giảng viên gặp sự cố:</label>
+                        <select id="tt-gv-code" class="w-full p-2.5 border rounded outline-none bg-white"><option value="">Chọn cán bộ</option></select>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Chọn Ca thi bị ảnh hưởng:</label>
+                        <select id="tt-shift-desc" class="w-full p-2.5 border rounded outline-none font-mono bg-white"><option value="">Chọn phân công</option></select>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Lý do thay thế khẩn cấp:</label>
+                        <textarea id="tt-reason" placeholder="Ví dụ: Bị ốm đột xuất, xe hỏng dọc đường..." class="w-full p-2.5 border rounded h-20 outline-none"></textarea>
+                    </div>
+
+                    <button onclick="submitReplacementRequest()" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold py-2.5 rounded shadow flex items-center justify-center gap-1.5">
+                        <i data-lucide="send" class="w-4 h-4"></i> GỬI YÊU CẦU THAY THẾ
+                    </button>
+                </div>
+
+                <div class="col-span-2 bg-white p-6 border rounded-lg shadow-sm text-xs font-sans">
+                    <h3 class="font-bold text-gray-800 text-sm pb-2 border-b mb-4">Lịch sử điều động thay thế giám thị</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-gray-50 text-gray-700 font-bold border-b">
+                                <tr>
+                                    <th class="px-4 py-2.5">Thời gian</th>
+                                    <th class="px-4 py-2.5">Cán bộ sự cố</th>
+                                    <th class="px-4 py-2.5">Ca thi</th>
+                                    <th class="px-4 py-2.5">Lý do vắng</th>
+                                    <th class="px-4 py-2.5 text-center">Trạng thái</th>
+                                </tr>
+                            <tbody id="replacement-history-tbody"><tr><td colspan="5" class="text-center py-6 text-gray-400 italic">Chưa tải dữ liệu yêu cầu thay thế.</td></tr></tbody></table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW: BÁO CÁO SỰ CỐ -->
+        <div id="view-su-co" class="view-section hidden-view animate-fade-in h-full flex flex-col">
+            <h2 class="text-xl font-bold text-blue-900 mb-4 pb-2 border-b flex items-center gap-2"><i data-lucide="alert-octagon"></i> Lập biên bản vi phạm quy chế & Sự cố phòng thi</h2>
+            
+            <div class="max-w-2xl bg-white border p-8 rounded-lg shadow-sm text-xs font-sans flex flex-col gap-4">
+                <h3 class="font-bold text-sm text-indigo-950 pb-2 border-b flex items-center gap-1.5"><i data-lucide="file-warning"></i> Biên bản ghi nhận sự cố bất thường</h3>
+                
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Loại sự cố / Biên bản:</label>
+                    <select id="sc-type" class="w-full p-2.5 border rounded outline-none bg-white">
+                        <option value="vi_pham">Lập Biên bản vi phạm quy chế (Sinh viên gian lận)</option>
+                        <option value="mat_dien">Sự cố mất điện / Mất kết nối internet đột ngột</option>
+                        <option value="de_thieu">Đề thi bị thiếu trang / mờ chữ</option>
+                        <option value="khac">Các sự cố bất khả kháng khác</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Lịch thi xảy ra:</label>
+                        <select id="sc-room" class="w-full p-2.5 border rounded outline-none bg-white"><option value="">Chọn lịch thi chưa chốt ca</option></select>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Mã sinh viên (nếu có):</label>
+                        <input type="text" id="sc-sv" placeholder="Nhập mã sinh viên" class="w-full p-2.5 border rounded outline-none bg-white" />
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Nội dung chi tiết diễn biến sự cố:</label>
+                    <textarea id="sc-detail" placeholder="Ghi nhận cụ thể thời gian xảy ra, hình thức vi phạm quy chế hoặc tác động sự cố, phương án xử lý tại chỗ của giám thị..." class="w-full p-2.5 border rounded h-28 outline-none"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2">
+                    <button onclick="submitIncidentReport()" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold px-6 py-2.5 rounded shadow flex items-center gap-1.5">
+                        <i data-lucide="check-square" class="w-4 h-4"></i> LẬP & TRÌNH BIÊN BẢN
+                    </button>
+                </div>
+            </div>
+            <section class="mt-6 bg-white border rounded-lg p-5 shadow-sm"><div class="flex justify-between items-center mb-3"><h3 class="font-bold text-sm">Biên bản / sự cố đã ghi nhận</h3><button onclick="loadIncidentHistory()" class="text-blue-700 text-xs font-bold">LÀM MỚI</button></div><div class="overflow-auto"><table class="w-full text-left text-xs"><thead class="bg-gray-100"><tr><th class="p-3">Mã</th><th class="p-3">Lịch thi</th><th class="p-3">Loại</th><th class="p-3">Nội dung</th><th class="p-3">Người lập</th><th class="p-3">Thời gian</th><th class="p-3">Trạng thái</th></tr></thead><tbody id="incident-history-tbody"><tr><td colspan="7" class="p-5 text-center text-gray-400">Chưa tải biên bản.</td></tr></tbody></table></div></section>
+        </div>
+    </main>
+
+    <!-- Scripts Section -->
+    {% endblock %}
+{% block scripts %}
+<script>
+    // Synced global variables
+    let kyThiData = [];
+    let caThiData = [];
+    let lichThiData = [];
+    let hocPhiData = [];
+    let lopThiDiemData = [];
+
+        let phongThiGocData = [];
+        let tuiPhachData = [];
+        let phieuGiaoNhanData = [];
+        let canBoCoiThiData = [];
+        let phucKhaoData = [];
+        let auditLogsData = [];
+        
+        let isStateLoaded = false;
+        let activeViewId = "view-home";
+        let attendanceRows = [];
+
+        window.onload = async function() {
+            initIcons();
+            await loadStateFromServer();
+            const savedViewId = sessionStorage.getItem('tkcoithi_activeViewId');
+            navigate(savedViewId || 'view-home');
+        };
+
+        function initIcons() { window.lucide?.createIcons(); }
+
+        function getCookie(name) {
+            const value = `; ${document.cookie}`;
+            const parts = value.split(`; ${name}=`);
+            return parts.length === 2 ? parts.pop().split(';').shift() : '';
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[char]);
+        }
+
+        async function loadStateFromServer() {
+            try {
+                const data = await portalData('/api/get_state/');
+                
+                kyThiData = data.kyThiData || [];
+                caThiData = data.caThiData || [];
+                lichThiData = data.lichThiData || [];
+                hocPhiData = data.hocPhiData || [];
+                lopThiDiemData = data.lopThiDiemData || [];
+                phongThiGocData = Array.isArray(data.phongThiGocData) ? data.phongThiGocData : [];
+                tuiPhachData = Array.isArray(data.tuiPhachData) ? data.tuiPhachData : [];
+                phieuGiaoNhanData = Array.isArray(data.phieuGiaoNhanData) ? data.phieuGiaoNhanData : [];
+                canBoCoiThiData = Array.isArray(data.canBoCoiThiData) ? data.canBoCoiThiData : [];
+                phucKhaoData = Array.isArray(data.phucKhaoData) ? data.phucKhaoData : [];
+                auditLogsData = data.auditLogsData || [];
+                isStateLoaded = true;
+                populateAttendanceExams();
+                populateReplacementSelectors();
+                await loadReplacementHistory();
+            } catch(e) {
+                showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+            }
+        }
+
+        async function saveStateToServer() {
+            // Dữ liệu nghiệp vụ phải được ghi qua API chuyên biệt.
+            return false;
+        }
+
+        function populateReplacementSelectors() {
+            const gvSelect = document.getElementById('tt-gv-code');
+            const shiftSelect = document.getElementById('tt-shift-desc');
+            if (!gvSelect || !shiftSelect) return;
+            gvSelect.replaceChildren();
+            shiftSelect.replaceChildren();
+            gvSelect.add(new Option('Chọn cán bộ', ''));
+            shiftSelect.add(new Option('Chọn phân công', ''));
+            (canBoCoiThiData || []).forEach(item => {
+                (item.history || []).forEach(history => {
+                    shiftSelect.add(new Option(`${item.name || item.id} - ${history.date || ''} - ${history.shift || ''} - ${history.room || ''} - ${history.subject || ''}`, history.id));
+                });
+            });
+            shiftSelect.onchange = () => {
+                const assignmentId = shiftSelect.value;
+                const assigned = (canBoCoiThiData || []).find(person => (person.history || []).some(history => String(history.id) === String(assignmentId)));
+                gvSelect.replaceChildren(new Option(assigned ? `${assigned.name || assigned.id} (${assigned.id})` : 'Chọn cán bộ', assigned ? assigned.id : ''));
+            };
+            if (!shiftSelect.options.length) shiftSelect.add(new Option('Chưa có phân công coi thi', ''));
+        }
+
+        async function loadReplacementHistory() {
+            const body = document.getElementById('replacement-history-tbody');
+            if (!body) return;
+            try {
+                const response = await fetch('/tkcoithi/api/thay-the/');
+                const rows = await response.json();
+                if (!response.ok) throw new Error(rows.error || 'Không thể tải lịch sử thay thế.');
+                body.innerHTML = rows.length ? rows.map(row => `<tr class="border-b"><td class="px-4 py-2.5">${escapeHtml(row.id)}</td><td class="px-4 py-2.5">${escapeHtml(row.can_bo)} (${escapeHtml(row.giang_vien)})</td><td class="px-4 py-2.5">${escapeHtml(row.lich_thi)}</td><td class="px-4 py-2.5">${escapeHtml(row.ly_do)}</td><td class="px-4 py-2.5 text-center">${escapeHtml(row.trang_thai)}${row.can_bo_thay_the ? `: ${escapeHtml(row.can_bo_thay_the)}` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="text-center py-6 text-gray-400">Chưa phát sinh yêu cầu thay thế.</td></tr>';
+            } catch (error) { body.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+        }
+
+        async function navigate(viewId) {
+            document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
+            const targetView = document.getElementById(viewId);
+            if(targetView) targetView.classList.remove('hidden-view');
+            sessionStorage.setItem('tkcoithi_activeViewId', viewId);
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.classList.remove('bg-[#801418]', 'border-[#005691]', 'font-bold');
+                btn.classList.add('border-transparent');
+            });
+
+            activeViewId = viewId;
+            const activeBtnMap = {
+                'view-home': 'nav-btn-home',
+                'view-thay-the': 'nav-btn-thay-the',
+                'view-su-co': 'nav-btn-su-co'
+            };
+            const activeBtn = document.getElementById(activeBtnMap[viewId]);
+            if (activeBtn) {
+                activeBtn.classList.remove('border-transparent');
+                activeBtn.classList.add('bg-[#801418]', 'border-[#005691]', 'font-bold');
+            }
+
+            if(viewId === 'view-home') {
+                renderPhongThi();
+            }
+            if (viewId === 'view-diem-danh') {
+                populateAttendanceExams();
+            }
+            if (viewId === 'view-su-co') await loadIncidentHistory();
+            initIcons();
+        }
+        window.navigate = navigate;
+
+        function renderPhongThi() {
+            const tbody = document.getElementById('phong-tbody');
+            tbody.innerHTML = '';
+
+            phongThiGocData.forEach(p => {
+                const safeStatus = escapeHtml(p.status);
+                const safeId = escapeHtml(p.id);
+                let badge = `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold">${safeStatus}</span>`;
+                if (!['ChuaNhanBai','DaBanGiao'].includes(p.trang_thai)) {
+                    badge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-[10px] font-bold">${safeStatus}</span>`;
+                }
+
+                let btn = `<button data-id="${safeId}" onclick="markRoomFinished(this.dataset.id)" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold px-3 py-1 rounded text-[10px] shadow transition-colors">XÁC NHẬN THI XONG</button>`;
+                if (!['ChuaNhanBai','DaBanGiao'].includes(p.trang_thai)) {
+                    btn = `<span class="text-gray-400 italic text-[10px]">Đã chốt hội đồng</span>`;
+                }
+
+                tbody.innerHTML += `
+                    <tr class="hover:bg-gray-50 transition-colors">
+                        <td class="px-6 py-4 font-mono font-bold text-gray-800">${safeId}</td>
+                        <td class="px-6 py-4 font-semibold text-gray-900">${escapeHtml(p.subjectName)}</td>
+                        <td class="px-6 py-4 text-center font-bold text-indigo-700">${escapeHtml(p.papers)} / ${escapeHtml(p.registered)}</td>
+                        <td class="px-6 py-4 text-center">${badge}</td>
+                        <td class="px-6 py-4 text-right">${btn}</td>
+                    </tr>
+                `;
+            });
+        }
+
+        async function markRoomFinished(rid) {
+            const p = phongThiGocData.find(x => x.id === rid);
+            if(p) {
+                if (!await askAction('Chốt ca ' + rid + '? Sau khi chốt, điểm danh và biên bản sẽ không thể chỉnh sửa.')) return;
+                try {
+                    const response = await fetch(`/tkcoithi/api/lich-thi/${encodeURIComponent(rid)}/hoan-tat/`, {method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')}});
+                    const result = await response.json();
+                    if (!response.ok) throw new Error(result.error || 'Không thể chốt ca thi.');
+                    await loadStateFromServer();
+                    showGlobalToast('Xác nhận thành công', `Đã xác nhận phòng thi ${rid} hoàn tất ca thi.`);
+                    renderPhongThi();
+                } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+            }
+        }
+
+        function populateAttendanceExams() {
+            const select = document.getElementById('attendance-exam');
+            if (!select) return;
+            const current = select.value;
+            select.innerHTML = '<option value="">Chọn lịch thi</option>';
+            (phongThiGocData || []).filter(item => ['ChuaNhanBai','DaBanGiao','ChoNhanTKT','DaNhanBai','DaChotCa','DaLamPhach','DaTraVe'].includes(item.trang_thai)).forEach(item => select.add(new Option(`${item.id} - ${item.subjectName || ''}`, item.id)));
+            if (current) select.value = current;
+            resetAttendance();
+            const incidentSelect = document.getElementById('sc-room');
+            if (incidentSelect) {
+                const selected = incidentSelect.value;
+                incidentSelect.replaceChildren(new Option('Chọn lịch thi chưa chốt ca', ''));
+                (phongThiGocData || []).filter(item => ['ChuaNhanBai','DaBanGiao'].includes(item.trang_thai)).forEach(item => incidentSelect.add(new Option(`${item.id} - ${item.subjectName || ''} - ${item.name || ''}`, item.id)));
+                if (selected) incidentSelect.value = selected;
+            }
+        }
+
+        let attendanceVersion = 0;
+        function resetAttendance() {
+            attendanceVersion++;
+            attendanceRows = [];
+            document.getElementById('attendance-save').disabled = true;
+            document.getElementById('attendance-tbody').replaceChildren();
+            document.getElementById('absence-student')?.replaceChildren(new Option('Chọn thí sinh Vắng', ''));
+            const note = document.getElementById('absence-deadline-note');
+            if (note) note.textContent = '';
+        }
+        async function loadAttendance() {
+            resetAttendance();
+            const version = attendanceVersion;
+            const examId = document.getElementById('attendance-exam')?.value;
+            const tbody = document.getElementById('attendance-tbody');
+            if (!examId || !tbody) return;
+            try {
+                const response = await fetch(`/tkcoithi/api/diem-danh/?ma_lich_thi=${encodeURIComponent(examId)}`);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Không thể tải danh sách thí sinh.');
+                if (version !== attendanceVersion || document.getElementById('attendance-exam').value !== examId) return;
+                attendanceRows = data;
+                const editable = phongThiGocData.some(row => row.id === examId &&
+                    ['ChuaNhanBai', 'DaBanGiao'].includes(row.trang_thai));
+                document.getElementById('attendance-save').disabled = !editable || !data.length;
+                const absenceStudent = document.getElementById('absence-student');
+                if (absenceStudent) {
+                    absenceStudent.replaceChildren(new Option('Chọn thí sinh Vắng', ''));
+                    data.filter(row => row.trang_thai === 'Vang').forEach(row => absenceStudent.add(new Option(`${row.ma_sinh_vien} · ${row.ho_ten} (${row.sbd})`, row.id)));
+                    absenceStudent.onchange = () => {
+                        const selected = data.find(row => String(row.id) === absenceStudent.value);
+                        const note = document.getElementById('absence-deadline-note');
+                        if (note) note.textContent = selected?.han_nop_ho_so_vang_thi
+                            ? `Hạn tiếp nhận hồ sơ của lịch thi này: ${new Date(`${selected.han_nop_ho_so_vang_thi}T00:00:00`).toLocaleDateString('vi-VN')}.`
+                            : '';
+                    };
+                }
+                tbody.innerHTML = data.length ? data.map((row, index) => `<tr class="border-b"><td class="p-3 font-mono">${escapeHtml(row.sbd)}</td><td class="p-3">${escapeHtml(row.ma_sinh_vien)}</td><td class="p-3 font-semibold">${escapeHtml(row.ho_ten)}</td><td class="p-3"><select ${editable ? "" : "disabled"} data-attendance-index="${index}" class="border rounded p-1.5"><option value="ChuaDiemDanh" ${row.trang_thai === 'ChuaDiemDanh' ? 'selected' : ''}>Chưa điểm danh</option><option value="CoMat" ${row.trang_thai === 'CoMat' ? 'selected' : ''}>Có mặt</option><option value="Vang" ${row.trang_thai === 'Vang' ? 'selected' : ''}>Vắng</option><option value="ViPham" ${row.trang_thai === 'ViPham' ? 'selected' : ''}>Vi phạm</option><option value="CoMatMuon" ${row.trang_thai === 'CoMatMuon' ? 'selected' : ''}>Có mặt muộn</option></select></td></tr>`).join('') : '<tr><td colspan="4" class="p-6 text-center text-gray-400">Không có thí sinh.</td></tr>';
+            } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+        }
+
+        async function saveAttendance() {
+            const examId = document.getElementById('attendance-exam')?.value;
+            if (!examId || !attendanceRows.length) { showGlobalToast('Thiếu dữ liệu', 'Vui lòng tải danh sách thí sinh trước.', 'warning'); return; }
+            const rows = attendanceRows.map((row, index) => ({id: row.id, trang_thai: document.querySelector(`[data-attendance-index="${index}"]`)?.value || row.trang_thai}));
+            try {
+                const response = await fetch('/tkcoithi/api/diem-danh/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({lich_thi: examId, danh_sach: rows})});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Không thể lưu điểm danh.');
+                showGlobalToast('Đã lưu', `Đã cập nhật ${result.updated} thí sinh.`);
+                await loadAttendance();
+            } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+        }
+        window.loadAttendance = loadAttendance;
+        window.saveAttendance = saveAttendance;
+
+        async function loadAbsenceCases() {
+            const body = document.getElementById('absence-cases-tbody');
+            if (!body) return;
+            try {
+                const response = await fetch('/tkcoithi/api/ho-so-vang-thi/');
+                const rows = await response.json();
+                if (!response.ok) throw new Error(rows.error || 'Không thể tải hồ sơ vắng thi.');
+                const caseSelect = document.getElementById('absence-case-select');
+                caseSelect.replaceChildren(new Option('Chọn hồ sơ đã được chấp nhận', ''));
+                rows.filter(row => row.trang_thai === 'ChapNhan').forEach(row => caseSelect.add(new Option(`${row.id} · ${row.ma_sinh_vien} ${row.ho_ten}`, row.id)));
+                const targetSelect = document.getElementById('absence-target-exam');
+                function listTargets() {
+                    const selectedCase = rows.find(row=>String(row.id) === caseSelect.value);
+                    targetSelect.replaceChildren(new Option('Chọn lịch thi khác cùng lớp học phần', ''));
+                    if (!selectedCase) return;
+                    for (const item of lichThiData) {
+                        if (item.can_receive_replacement && item.lop_hp_id === selectedCase.lop_hp_id &&
+                            item.id !== selectedCase.ma_lich_thi) {
+                            targetSelect.add(new Option([item.id,item.ngay_thi,item.ca,item.phong].join(' · '),item.id));
+                        }
+                    }
+                    if (targetSelect.options.length === 1) targetSelect.options[0].text='Chưa có lịch phù hợp còn chỗ';
+                }
+                caseSelect.onchange = listTargets;
+                listTargets();
+                body.innerHTML = rows.length ? rows.map(row => `<tr class="border-b"><td class="p-2">${escapeHtml(row.id)}</td><td class="p-2">${escapeHtml(row.ma_sinh_vien)} · ${escapeHtml(row.ho_ten)}</td><td class="p-2">${escapeHtml(row.ly_do)}${row.co_file_minh_chung ? `<br><a class="text-blue-700 underline" href="/tkcoithi/api/ho-so-vang-thi/${encodeURIComponent(row.id)}/minh-chung/">Tải minh chứng</a>` : ''}</td><td class="p-2">${escapeHtml(row.han_nop_ho_so ? new Date(`${row.han_nop_ho_so}T00:00:00`).toLocaleDateString('vi-VN') : '—')}${row.han_nop_ho_so_dieu_chinh ? `<br><span class="text-amber-700">Đã chỉnh: ${escapeHtml(row.ly_do_dieu_chinh_han)}</span>` : ''}</td><td class="p-2">${escapeHtml(row.trang_thai)}</td><td class="p-2">${escapeHtml(row.lich_thi_thay_the || '')} ${escapeHtml(row.sbd_thay_the || '')}${row.trang_thai === 'ChoDuyet' && !row.co_file_minh_chung ? `<input type="file" accept=".pdf,.png,.jpg,.jpeg" onchange="uploadAbsenceEvidence('${escapeHtml(row.id)}',this.files[0])" class="block mt-1 text-xs">` : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="p-5 text-center text-gray-400">Chưa có hồ sơ.</td></tr>';
+            } catch (error) { body.innerHTML = `<tr><td colspan="5" class="p-5 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+        }
+
+        async function createAbsenceCase() {
+            const studentRow = document.getElementById('absence-student')?.value;
+            const reason = document.getElementById('absence-reason')?.value.trim();
+            if (!studentRow || !reason) return showGlobalToast('Thiếu thông tin', 'Chọn thí sinh Vắng và nhập lý do.', 'warning');
+            try {
+                const response = await fetch('/tkcoithi/api/ho-so-vang-thi/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({danh_sach_thi_sinh: studentRow, ly_do: reason})});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Không thể tạo hồ sơ.');
+                await loadAbsenceCases();
+                const evidence = document.getElementById('absence-evidence')?.files?.[0];
+                if (evidence) await uploadAbsenceEvidence(result.id, evidence, false);
+                showGlobalToast('Đã ghi nhận', `Hồ sơ ${result.id} đang chờ xét duyệt. Hạn nộp: ${new Date(`${result.han_nop_ho_so}T00:00:00`).toLocaleDateString('vi-VN')}.`);
+                document.getElementById('absence-evidence').value = '';
+                await loadStateFromServer();
+                await loadAbsenceCases();
+            } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+        }
+        async function uploadAbsenceEvidence(caseId, file, refresh = true) {
+            if (!file) return;
+            const form = new FormData(); form.append('tep_minh_chung', file);
+            const response = await fetch(`/tkcoithi/api/ho-so-vang-thi/${encodeURIComponent(caseId)}/minh-chung/`, {method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')}, body: form});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không tải được tệp. Hồ sơ đã tạo; có thể chọn tệp ở danh sách để thử lại.');
+            if (refresh) { showGlobalToast('Đã tải tệp', 'Minh chứng đã được lưu.'); await loadAbsenceCases(); }
+        }
+
+        async function assignReplacementExam() {
+            const caseId = document.getElementById('absence-case-select')?.value;
+            const examId = document.getElementById('absence-target-exam')?.value;
+            const sbd = document.getElementById('absence-target-sbd')?.value.trim();
+            if (!caseId || !examId || !sbd) return showGlobalToast('Thiếu thông tin', 'Chọn hồ sơ đã chấp nhận, lịch khác và nhập SBD.', 'warning');
+            try {
+                const response = await fetch(`/tkcoithi/api/ho-so-vang-thi/${encodeURIComponent(caseId)}/bo-tri-thay-the/`, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({lich_thi: examId, sbd})});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Không thể bố trí lịch đánh giá khác.');
+                showGlobalToast('Đã bố trí', `Lịch ${result.ma_lich_thi}; ghi nhận lần đánh giá ${result.lan_danh_gia}.`);
+                await loadStateFromServer();
+                await loadAbsenceCases();
+            } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+        }
+        window.createAbsenceCase = createAbsenceCase;
+        window.uploadAbsenceEvidence = uploadAbsenceEvidence;
+        window.assignReplacementExam = assignReplacementExam;
+        window.loadAbsenceCases = loadAbsenceCases;
+
+        async function loadIncidentHistory() {
+            const tbody = document.getElementById('incident-history-tbody');
+            if (!tbody) return;
+            try {
+                const response = await fetch('/tkcoithi/api/su-co/');
+                const rows = await response.json();
+                if (!response.ok) throw new Error(rows.error || 'Không thể tải biên bản.');
+                tbody.innerHTML = rows.length ? rows.map(row => `<tr class="border-b"><td class="p-3">${escapeHtml(row.id)}</td><td class="p-3">${escapeHtml(row.lich_thi)}</td><td class="p-3">${escapeHtml(row.loai)}</td><td class="p-3">${escapeHtml(row.noi_dung)}</td><td class="p-3">${escapeHtml(row.nguoi_lap)}</td><td class="p-3">${escapeHtml(row.created_at || '')}</td><td class="p-3">${escapeHtml(row.trang_thai)}</td></tr>`).join('') : '<tr><td colspan="7" class="p-5 text-center text-gray-400">Chưa phát sinh biên bản.</td></tr>';
+            } catch (error) { tbody.innerHTML = `<tr><td colspan="7" class="p-5 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+        }
+        window.loadIncidentHistory = loadIncidentHistory;
+
+        async function submitReplacementRequest() {
+            const gvCode = document.getElementById('tt-gv-code').value;
+            const assignmentId = document.getElementById('tt-shift-desc').value;
+            const reason = document.getElementById('tt-reason').value;
+
+            if(!reason) {
+                showGlobalToast('Kiểm tra thông tin', "Vui lòng ghi rõ lý do xin thay thế cán bộ coi thi!", 'warning');
+                return;
+            }
+
+            if (!assignmentId) {
+                showGlobalToast('Thiếu phân công', 'Chưa có phân công coi thi hợp lệ để yêu cầu thay thế.', 'warning');
+                return;
+            }
+            try {
+                const response = await fetch('/tkcoithi/api/thay-the/', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')},
+                    body: JSON.stringify({phan_cong: assignmentId, ly_do: reason, can_bo: gvCode})
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Không thể gửi yêu cầu thay thế.');
+                showGlobalToast("Gửi báo cáo thành công", `Yêu cầu thay thế #${result.id} đã được ghi nhận.`);
+                document.getElementById('tt-reason').value = '';
+                await loadReplacementHistory();
+            } catch (error) {
+                showGlobalToast('Lỗi', error.message, 'error');
+            }
+        }
+
+        async function submitIncidentReport() {
+            const type = document.getElementById('sc-type').value;
+            const room = document.getElementById('sc-room').value;
+            const sv = document.getElementById('sc-sv').value;
+            const detail = document.getElementById('sc-detail').value;
+
+            if(!room || !detail.trim()) {
+                showGlobalToast('Kiểm tra thông tin', "Vui lòng chọn lịch thi và nhập nội dung diễn biến sự cố!", 'warning');
+                return;
+            }
+
+            try {
+                const response = await fetch('/tkcoithi/api/su-co/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({lich_thi: room, loai: type, noi_dung: detail, sinh_vien: sv || null})});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Không thể lập biên bản.');
+                showGlobalToast('Lập biên bản thành công', `Biên bản #${result.id} đã được lưu.`);
+                document.getElementById('sc-room').value = '';
+                document.getElementById('sc-sv').value = '';
+                document.getElementById('sc-detail').value = '';
+                await loadIncidentHistory();
+            } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+        }
+
+
+    </script>
+{% endblock %}

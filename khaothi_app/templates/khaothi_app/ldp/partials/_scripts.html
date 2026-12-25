@@ -1,0 +1,700 @@
+<!-- Scripts Section -->
+<script>
+    // Synced global variables
+    let settlements = [], kyThiData = [];
+    let caThiData = [];
+    let lichThiData = [];
+    let hocPhiData = [];
+    let lopThiDiemData = [];
+
+    let phongThiGocData = [];
+    let tuiPhachData = [];
+    let phieuGiaoNhanData = [];
+    let canBoCoiThiData = [];
+    let phucKhaoData = [];
+
+    let isStateLoaded = false;
+    let activeViewId = "view-home";
+
+    let duyetTargetType = ""; // 'diem', 'pk', 'thulao'
+    let duyetTargetId = "";   // item id
+
+    window.onload = async function() {
+        initIcons();
+        await loadStateFromServer();
+        const savedViewId = sessionStorage.getItem('ldp_activeViewId');
+        navigate(savedViewId || 'view-home');
+    };
+
+    function initIcons() { window.lucide?.createIcons(); }
+
+    function getCookie(name) {
+        const value = `; ${document.cookie}`;
+        const parts = value.split(`; ${name}=`);
+        return parts.length === 2 ? parts.pop().split(';').shift() : '';
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    }
+
+    async function loadStateFromServer() {
+        try {
+            const data = await portalData('/api/get_state/');
+
+            settlements=data.settlements||[];
+            kyThiData = data.kyThiData || [];
+            caThiData = data.caThiData || [];
+            lichThiData = data.lichThiData || [];
+            hocPhiData = data.hocPhiData || [];
+            lopThiDiemData = data.lopThiDiemData || [];
+            phongThiGocData = data.phongThiGocData;
+            tuiPhachData = data.tuiPhachData;
+            phieuGiaoNhanData = data.phieuGiaoNhanData;
+            canBoCoiThiData = data.canBoCoiThiData;
+            phucKhaoData = data.phucKhaoData;
+            isStateLoaded = true;
+        } catch(e) {
+            showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+        }
+    }
+
+async function loadThayTheCoiThi() {
+        const container = document.getElementById('thay-the-coi-thi-list');
+        if (!container) return;
+        try {
+            const response = await fetch('/ldp/api/thay-the-coi-thi/');
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || 'Không thể tải yêu cầu thay thế.');
+            const candidates = data.candidates || [];
+            const requests = data.requests || [];
+            const pending = requests.filter(item => item.trang_thai === 'ChoXuLy');
+            const card = item => `<div class="border rounded-lg p-4 bg-white shadow-sm"><div class="flex justify-between gap-3"><div><b>#${item.id} - ${item.lich_thi}</b><p class="text-xs text-gray-600 mt-1">${item.hoc_phan || ''} | Cán bộ gốc: ${item.can_bo_goc_name} (${item.can_bo_goc})</p><p class="text-xs mt-2">Lý do: ${item.ly_do}</p></div><span class="text-xs font-bold px-2 py-1 rounded bg-yellow-100 text-yellow-800">${item.trang_thai}</span></div><div class="mt-3 flex gap-2 items-center"><select id="replacement-${item.id}" class="border rounded p-2 text-xs flex-1"><option value="">Chọn cán bộ thay thế</option>${candidates.filter(c => c.ma_giang_vien !== item.can_bo_goc).map(c => `<option value="${c.ma_giang_vien}">${c.ho_ten} (${c.ma_giang_vien})</option>`).join('')}</select><button onclick="processThayTheCoiThi(${item.id}, 'approve')" class="bg-green-700 text-white rounded px-3 py-2 text-xs font-bold">PHÊ DUYỆT</button><button onclick="processThayTheCoiThi(${item.id}, 'reject')" class="bg-red-700 text-white rounded px-3 py-2 text-xs font-bold">TỪ CHỐI</button></div></div>`;
+            container.innerHTML = pending.length ? pending.map(card).join('') : '<p class="text-center text-gray-400 py-8">Không có yêu cầu đang chờ xử lý.</p>';
+            const history = requests.filter(item => item.trang_thai !== 'ChoXuLy');
+            if (history.length) container.innerHTML += `<h3 class="font-bold text-gray-700 mt-6">Lịch sử đã xử lý</h3>` + history.map(item => `<div class="border rounded p-3 bg-gray-50 text-xs mt-2">#${item.id} - ${item.lich_thi} - ${item.trang_thai} ${item.can_bo_thay_the_name ? `- Cán bộ thay thế: ${item.can_bo_thay_the_name}` : ''}</div>`).join('');
+        } catch (error) { container.innerHTML = `<p class="text-red-600 text-center py-8">${error.message}</p>`; }
+    }
+    window.loadThayTheCoiThi = loadThayTheCoiThi;
+
+    async function processThayTheCoiThi(id, action) {
+        const candidate = document.getElementById(`replacement-${id}`)?.value || '';
+        if (action === 'approve' && !candidate) { showGlobalToast('Thiếu thông tin', 'Vui lòng chọn cán bộ thay thế.', 'warning'); return; }
+        try {
+            const response = await fetch('/ldp/api/thay-the-coi-thi/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({id, action, can_bo_thay_the: candidate})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể xử lý yêu cầu.');
+            showGlobalToast('Đã xử lý', `Yêu cầu đã chuyển sang trạng thái ${result.trang_thai}.`);
+            await loadThayTheCoiThi();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.processThayTheCoiThi = processThayTheCoiThi;
+
+    function toggleDropdown(id, event) {
+        if (event) event.stopPropagation();
+        const el = document.getElementById(id);
+        if (!el) return;
+        const isHidden = el.classList.contains('hidden-view');
+        
+        document.querySelectorAll('.dropdown-menu').forEach(d => d.classList.add('hidden-view'));
+        document.querySelectorAll('.nav-btn i').forEach(icon => {
+            if (icon.id) icon.setAttribute('data-lucide', 'chevron-down');
+        });
+
+        if (isHidden) {
+            el.classList.remove('hidden-view');
+            const icon = event.currentTarget.querySelector('i');
+            if (icon) icon.setAttribute('data-lucide', 'chevron-up');
+        }
+        initIcons();
+    }
+    window.toggleDropdown = toggleDropdown;
+
+    document.addEventListener('click', () => {
+        document.querySelectorAll('.dropdown-menu').forEach(d => d.classList.add('hidden-view'));
+        document.querySelectorAll('.nav-btn i').forEach(icon => {
+            if (icon.id) icon.setAttribute('data-lucide', 'chevron-down');
+        });
+        initIcons();
+    });
+
+    function navigatePheDuyet(subView) {
+        document.querySelectorAll('.dropdown-menu').forEach(d => d.classList.add('hidden-view'));
+        if (subView === 'diem') navigate('view-duyet-diem');
+        else if (subView === 'phuc-khao') navigate('view-duyet-phuc-khao');
+        else if (subView === 'thu-lao') navigate('view-duyet-thu-lao');
+    }
+    window.navigatePheDuyet = navigatePheDuyet;
+
+    function navigate(viewId) {
+        document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
+        const targetView = document.getElementById(viewId);
+        if(targetView) targetView.classList.remove('hidden-view');
+        sessionStorage.setItem('ldp_activeViewId', viewId);
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.classList.remove('bg-[#801418]', 'border-[#005691]', 'font-bold');
+            btn.classList.add('border-transparent');
+        });
+
+        activeViewId = viewId;
+        let activeBtnId = 'nav-btn-home';
+        if (viewId.includes('duyet') || viewId === 'view-vang-thi' || viewId === 'view-bang-diem-hp') activeBtnId = 'nav-btn-phe-duyet';
+
+        const activeBtn = document.getElementById(activeBtnId);
+        if (activeBtn) {
+            activeBtn.classList.remove('border-transparent');
+            activeBtn.classList.add('bg-[#801418]', 'border-[#005691]', 'font-bold');
+        }
+
+        if(viewId === 'view-home') {
+            renderHome();
+        } else if(viewId === 'view-duyet-diem') {
+            renderDuyetDiem();
+        } else if(viewId === 'view-duyet-phuc-khao') {
+            renderDuyetPhucKhao();
+        } else if(viewId === 'view-duyet-thu-lao') {
+            renderDuyetThuLao();
+        } else if(viewId === 'view-thay-the-coi-thi') {
+            loadThayTheCoiThi();
+        } else if(viewId === 'view-vang-thi') {
+            loadAbsenceReviewCases();
+        } else if(viewId === 'view-bang-diem-hp') {
+            loadCourseGradeApprovals();
+        }
+        initIcons();
+    }
+    window.navigate = navigate;
+
+    function renderHome() {
+        const countDiem = tuiPhachData.filter(t => t.status === "Khoa đã phê duyệt").length;
+        const countPk = phucKhaoData.filter(p => p.status === "DaXuLy" && p.readyForApproval).length;
+        const countTuiLock = tuiPhachData.filter(t => t.status === "Đã khóa phách").length;
+
+        document.getElementById('count-diem-cho').innerText = countDiem;
+        document.getElementById('count-pk-cho').innerText = countPk;
+        document.getElementById('count-tui-khoa').innerText = countTuiLock;
+        document.getElementById('count-thu-lao-cho').innerText = settlements.filter(x=>!x.ngay_duyet).length;
+
+        const qaList = document.getElementById('quick-action-list');
+        qaList.innerHTML = '';
+
+        let hasActions = false;
+
+        if (countDiem > 0) {
+            hasActions = true;
+            qaList.innerHTML += `
+                <div class="flex justify-between items-center p-3 border border-purple-100 bg-purple-50 rounded-lg">
+                    <span class="font-medium text-purple-900 text-xs">Có <strong>${countDiem} bảng điểm Khoa đã gửi</strong> đang chờ phê duyệt.</span>
+                    <button onclick="navigate('view-duyet-diem')" class="bg-purple-700 hover:bg-purple-800 text-white font-bold px-3 py-1.5 rounded text-[10px] shadow transition-colors">XEM NGAY</button>
+                </div>
+            `;
+        }
+
+        if (countPk > 0) {
+            hasActions = true;
+            qaList.innerHTML += `
+                <div class="flex justify-between items-center p-3 border border-indigo-100 bg-indigo-50 rounded-lg">
+                    <span class="font-medium text-indigo-900 text-xs">Có <strong>${countPk} biên bản phúc khảo</strong> đã hoàn thành chấm lại, chờ phê duyệt.</span>
+                    <button onclick="navigate('view-duyet-phuc-khao')" class="bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-3 py-1.5 rounded text-[10px] shadow transition-colors">PHÊ DUYỆT</button>
+                </div>
+            `;
+        }
+
+        if(!hasActions) {
+            qaList.innerHTML = `<div class="text-center py-6 text-gray-400 italic text-xs">Tất cả hồ sơ khảo thí đã được phê duyệt xác nhận an toàn. Không có hành động chờ duyệt.</div>`;
+        }
+    }
+
+    let selectedDuyetTuiId = null;
+
+    function renderDuyetDiem() {
+        const leftList = document.getElementById('duyet-diem-left-list');
+        const countSpan = document.getElementById('duyet-list-count');
+        if (!leftList) return;
+
+        leftList.innerHTML = '';
+
+        const filterVal = document.getElementById('duyet-filter-select')?.value || 'cho';
+        const query = (document.getElementById('duyet-search-input')?.value || '').toLowerCase().trim();
+
+        // Chỉ hiển thị các bài Khoa đã phê duyệt (Chờ duyệt) hoặc Lãnh đạo Đã duyệt
+        let list = tuiPhachData.filter(t => t.status === "Khoa đã phê duyệt" || t.status === "Đã duyệt bảng điểm");
+
+        if (filterVal === 'cho') {
+            list = list.filter(t => t.status === "Khoa đã phê duyệt");
+        } else if (filterVal === 'da') {
+            list = list.filter(t => t.status === "Đã duyệt bảng điểm");
+        }
+
+        if (query) {
+            list = list.filter(t => t.id.toLowerCase().includes(query) || (t.subjectName || '').toLowerCase().includes(query));
+        }
+
+        if (countSpan) countSpan.innerText = `${list.length} túi bài`;
+
+        if (list.length === 0) {
+            leftList.innerHTML = `<div class="p-8 text-center text-gray-400 italic text-xs">Không tìm thấy bảng điểm nào phù hợp.</div>`;
+            const pEmpty = document.getElementById('duyet-detail-empty');
+            const pPanel = document.getElementById('duyet-detail-panel');
+            if (pEmpty) pEmpty.classList.remove('hidden-view');
+            if (pPanel) pPanel.classList.add('hidden-view');
+            updateBatchDuyetCount();
+            return;
+        }
+
+        list.forEach(t => {
+            let cbCol = `<span class="text-gray-300 w-4 inline-block text-center">-</span>`;
+            let badge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-[10px] font-bold">✓ Đã duyệt</span>`;
+
+            if (t.scoreProblem) {
+                badge = '<span class="text-xs font-bold text-red-800">Cần kiểm tra</span>';
+            } else if (t.status === "Khoa đã phê duyệt") {
+                cbCol = `<input type="checkbox" class="duyet-item-cb w-4 h-4 cursor-pointer accent-[#9e1c22]" value="${t.id}" onchange="updateBatchDuyetCount(); event.stopPropagation();" onclick="event.stopPropagation();">`;
+                badge = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold">Chờ duyệt</span>`;
+            }
+
+            const isSelected = (selectedDuyetTuiId === t.id);
+            const activeClass = isSelected ? 'bg-blue-50/80 border-l-4 border-l-[#9e1c22]' : 'hover:bg-gray-50 border-l-4 border-l-transparent';
+
+            leftList.innerHTML += `
+                <div onclick="selectDuyetItem('${t.id}')" class="p-3.5 cursor-pointer transition-all flex items-center justify-between ${activeClass}" id="duyet-item-row-${t.id}">
+                    <div class="flex items-center gap-3">
+                        ${cbCol}
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-bold text-gray-800 text-xs">${t.id}</span>
+                                ${badge}
+                            </div>
+                            <p class="text-xs font-semibold text-gray-900 mt-0.5 line-clamp-1">${t.subjectName}</p>
+                            <p class="text-[10px] text-gray-500 mt-0.5">${t.papers} bài thi</p>
+                        </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+                </div>
+            `;
+        });
+
+        if (list.length > 0) {
+            const exists = list.find(t => t.id === selectedDuyetTuiId);
+            if (!exists) {
+                selectDuyetItem(list[0].id);
+            } else {
+                selectDuyetItem(selectedDuyetTuiId);
+            }
+        }
+
+        updateBatchDuyetCount();
+        initIcons();
+    }
+
+    function selectDuyetItem(tuiId) {
+        selectedDuyetTuiId = tuiId;
+
+        const list = tuiPhachData.filter(t => t.status === "Khoa đã phê duyệt" || t.status === "Đã duyệt bảng điểm");
+        const item = list.find(t => t.id === tuiId);
+
+        document.querySelectorAll('#duyet-diem-left-list > div').forEach(el => {
+            el.classList.remove('bg-blue-50/80', 'border-l-4', 'border-l-[#9e1c22]');
+            el.classList.add('hover:bg-gray-50', 'border-l-4', 'border-l-transparent');
+        });
+
+        const activeRow = document.getElementById(`duyet-item-row-${tuiId}`);
+        if (activeRow) {
+            activeRow.classList.remove('hover:bg-gray-50', 'border-l-transparent');
+            activeRow.classList.add('bg-blue-50/80', 'border-l-[#9e1c22]');
+        }
+
+        const panelEmpty = document.getElementById('duyet-detail-empty');
+        const panelForm = document.getElementById('duyet-detail-panel');
+
+        if (!item) {
+            if (panelEmpty) panelEmpty.classList.remove('hidden-view');
+            if (panelForm) panelForm.classList.add('hidden-view');
+            return;
+        }
+
+        if (panelEmpty) panelEmpty.classList.add('hidden-view');
+        if (panelForm) panelForm.classList.remove('hidden-view');
+
+        document.getElementById('detail-tui-id').innerText = `Túi bài thi: ${item.id}`;
+        document.getElementById('detail-hp-name').innerText = `Học phần: ${item.subjectName} (${item.subjectId || ''})`;
+        document.getElementById('detail-meta-info').innerText = `Số lượng: ${item.papers} bài thi | Phòng: ${item.rooms?.length ? item.rooms.join(', ') : 'Chưa có thông tin'}`;
+
+        const badgeEl = document.getElementById('detail-status-badge');
+        const actionBox = document.getElementById('detail-action-container');
+
+        if (item.scoreProblem) {
+            if (badgeEl) badgeEl.textContent = item.status;
+            if (actionBox) actionBox.textContent = item.scoreProblem;
+        } else if (item.status === "Khoa đã phê duyệt") {
+            if (badgeEl) badgeEl.innerHTML = `<span class="bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded text-[10px] font-bold">Chờ duyệt</span>`;
+            if (actionBox) actionBox.innerHTML = `
+                <span class="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded text-xs font-bold inline-block">Chờ Lãnh đạo duyệt</span>
+            `;
+        } else {
+            if (badgeEl) badgeEl.innerHTML = `<span class="bg-green-100 text-green-800 px-2.5 py-0.5 rounded text-[10px] font-bold">✓ Đã duyệt</span>`;
+            if (actionBox) actionBox.innerHTML = `
+                <div class="text-right">
+                    <span class="bg-green-50 text-green-800 border border-green-200 px-3 py-1 rounded text-xs font-bold block mb-1">✓ ĐÃ PHÊ DUYỆT</span>
+                    <span class="text-gray-400 italic text-[10px] block">Xác nhận bởi: ${escapeHtml(item.nguoi_duyet_diem || 'Chưa có thông tin')}<br>${escapeHtml(item.ngay_duyet_diem || '')}</span>
+                </div>
+            `;
+        }
+
+        if (actionBox && item.scoreStage==='DaDuyetBangDiem' && !item.scoreProblem) {
+            const info=document.createElement('p');
+            info.className='text-xs text-blue-900 mt-2';
+            actionBox.append(info);
+            if(item.ngay_cong_bo_diem)info.textContent='Đã ghi nhận công bố '+new Date(item.ngay_cong_bo_diem).toLocaleString('vi-VN');
+            else if(!item.restored)info.textContent='Chờ TKT hồi phách trước khi công bố.';
+            else{
+                const button=document.createElement('button');
+                button.className='rounded px-3 py-2 bg-blue-900 font-semibold text-white';
+                button.textContent='Ghi nhận công bố điểm thi';
+                button.onclick=async()=>{
+                    if(!await askAction('Ghi nhận công bố điểm túi '+item.id+' trong hệ thống khảo thí? Chưa gửi dữ liệu sang cổng sinh viên.'))return;
+                    button.disabled=true;
+                    try{
+                        await portalData('/ldp/api/diem-thi/cong-bo/',{method:'POST',
+                            headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                            body:JSON.stringify({ma_tui:item.id})});
+                        showGlobalToast('Đã ghi nhận công bố',item.id);
+                        await loadStateFromServer();
+                        renderDuyetDiem();
+                        selectDuyetItem(item.id);
+                    }catch(error){ showGlobalToast('Không thể công bố',error.message,'error'); }
+                    finally{button.disabled=false;}
+                };
+                info.append(button);
+            }
+        }
+        const tbody = document.getElementById('duyet-detail-tbody');
+        tbody.innerHTML = '';
+
+        const phachs = item.phachGoc || [];
+        if (!phachs.length) {
+            const cell = tbody.insertRow().insertCell();
+            cell.colSpan = 3;
+            cell.className = 'p-4 text-center text-gray-500';
+            cell.textContent = 'Chưa có mã phách trong túi.';
+        }
+        phachs.forEach((code, index) => {
+            const row = tbody.insertRow();
+            const score = item.finalScores?.[code];
+            for (const value of [index + 1, code, score ?? 'Chưa có điểm cuối']) {
+                const cell = row.insertCell();
+                cell.className = 'px-4 py-2 text-center font-mono';
+                cell.textContent = value;
+            }
+        });
+
+        initIcons();
+    }
+    window.selectDuyetItem = selectDuyetItem;
+
+    function toggleSelectAllDuyet(isChecked) {
+        document.querySelectorAll('.duyet-item-cb:not(:disabled)').forEach(cb => {
+            cb.checked = isChecked;
+        });
+        updateBatchDuyetCount();
+    }
+    window.toggleSelectAllDuyet = toggleSelectAllDuyet;
+
+    function updateBatchDuyetCount() {
+        const checkedCbs = document.querySelectorAll('.duyet-item-cb:checked');
+        const count = checkedCbs.length;
+        const countSpan = document.getElementById('count-checked-duyet');
+        const btnBatch = document.getElementById('btn-batch-duyet-diem');
+
+        if (countSpan) countSpan.innerText = count;
+
+        if (btnBatch) {
+            if (count > 0) {
+                btnBatch.removeAttribute('disabled');
+                btnBatch.classList.remove('opacity-50', 'cursor-not-allowed');
+                btnBatch.classList.add('hover:bg-red-800', 'cursor-pointer');
+            } else {
+                btnBatch.setAttribute('disabled', 'true');
+                btnBatch.classList.add('opacity-50', 'cursor-not-allowed');
+                btnBatch.classList.remove('hover:bg-red-800', 'cursor-pointer');
+            }
+        }
+
+        const allCbs = document.querySelectorAll('.duyet-item-cb:not(:disabled)');
+        const checkAllEl = document.getElementById('check-all-duyet');
+        if (checkAllEl && allCbs.length > 0) {
+            checkAllEl.checked = (checkedCbs.length === allCbs.length);
+        }
+    }
+    window.updateBatchDuyetCount = updateBatchDuyetCount;
+
+    function executeBatchDuyetDiem() {
+        const checkedCbs = Array.from(document.querySelectorAll('.duyet-item-cb:checked'));
+        if (checkedCbs.length === 0) {
+            showGlobalToast("Cảnh báo", "Vui lòng chọn ít nhất 1 bảng điểm để phê duyệt hàng loạt!", "warning");
+            return;
+        }
+
+        const ids = checkedCbs.map(cb => cb.value);
+        showDuyetModal('diem', ids, `Hàng loạt (${ids.length} túi bài thi: ${ids.join(', ')})`);
+    }
+    window.executeBatchDuyetDiem = executeBatchDuyetDiem;
+
+    function renderDuyetPhucKhao() {
+        const tbody = document.getElementById('duyet-phuc-khao-tbody');
+        tbody.innerHTML = '';
+
+        const list = phucKhaoData.filter(p => p.status === "Đã xử lý" || p.status === "Đã hoàn thành" || p.status === "DaXuLy" || p.status === "DaHoanThanh" || p.status === "DaCongBo" || p.status === "Đã công bố" || p.status === "Đã phê duyệt phúc khảo" || p.status === "DaPheDuyet");
+
+        if(list.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="7" class="px-6 py-12 text-center text-gray-400 italic">Không có quyết định phúc khảo nào chờ duyệt.</td></tr>`;
+            return;
+        }
+
+        for(const p of list){
+            const row=tbody.insertRow();
+            const status={DaXuLy:p.readyForApproval?'Chờ duyệt':'Chờ nhận lại bài',DaPheDuyet:'Đã duyệt',DaHoanThanh:'Chờ công bố',DaCongBo:'Đã công bố'};
+            for(const value of [p.id,p.subjectName,p.studentName+' ('+p.msv+')',p.originalPt1,p.ptFinal,status[p.status]||p.status]){
+                const cell=row.insertCell();
+                cell.className='px-6 py-4';
+                cell.textContent=value??'—';
+            }
+            if(p.checkApprovedTotal){
+                const warning=document.createElement('p');
+                warning.className='mt-2 text-xs font-semibold text-amber-800';
+                warning.textContent='Cần đối chiếu điểm tổng kết đã duyệt. Hệ thống chỉ cập nhật điểm thi.';
+                row.cells[5].append(warning);
+            }
+            const action=row.insertCell();
+            action.className='p-3 text-right';
+            if(p.status==='DaCongBo'){
+                action.textContent=[p.nguoi_cong_bo,p.ngay_cong_bo?new Date(p.ngay_cong_bo).toLocaleString('vi-VN'):''].filter(Boolean).join(' · ');
+            }else if(p.status==='DaHoanThanh'||(p.status==='DaXuLy'&&p.readyForApproval)){
+                const button=document.createElement('button');
+                const publish=p.status==='DaHoanThanh';
+                button.className='bg-blue-900 rounded text-white font-semibold px-3 py-2 text-xs';
+                button.textContent=publish?'Ghi nhận công bố':'Phê duyệt';
+                button.onclick=()=>publish?congBoPhucKhao(p.id):showDuyetModal('phuc_khao',p.id,'Đơn '+p.id+' · '+p.studentName+' · '+p.ptFinal+' điểm');
+                action.append(button);
+            }
+        }
+    }
+
+    async function congBoPhucKhao(maDon) {
+        if (!await askAction(`Ghi nhận công bố kết quả phúc khảo ${maDon} trong hệ thống? Chưa gửi sang cổng sinh viên.`)) return;
+        try {
+            const response = await fetch('/ldp/api/phuc-khao/cong-bo/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({ma_don: maDon})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể công bố kết quả.');
+            showGlobalToast('Đã ghi nhận nội bộ', `Đã ghi nhận công bố kết quả ${maDon}.`);
+            await loadStateFromServer();
+            renderDuyetPhucKhao();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.congBoPhucKhao = congBoPhucKhao;
+
+    function renderDuyetThuLao() {
+        const tbody = document.getElementById('duyet-thulao-tbody');
+        tbody.replaceChildren();
+        for(const item of settlements){
+            const row=tbody.insertRow();
+            for(const value of [item.ma_quyet_toan,item.ky_thi__ten_ky_thi,item.tong_so_ca,item.tong_so_gio,Number(item.tong_tien).toLocaleString('vi-VN')]){
+                const cell=row.insertCell();cell.className='p-3';cell.textContent=value;
+            }
+            const action=row.insertCell();
+            if(item.ngay_duyet)action.textContent='Đã duyệt '+new Date(item.ngay_duyet).toLocaleDateString('vi-VN');
+            else {
+                const btn=document.createElement('button');
+                btn.className='bg-blue-900 rounded text-white p-2';btn.textContent='Phê duyệt';
+                btn.onclick=()=>showDuyetModal('thu_lao',item.ma_quyet_toan,'Quyết toán '+item.ma_quyet_toan);
+                action.append(btn);
+            }
+        }
+        if(!settlements.length)tbody.innerHTML='<tr><td class="p-4" colspan="6">Chưa có hồ sơ quyết toán.</td></tr>';
+    }
+
+    function showDuyetModal(type, targetId, docName) {
+        duyetTargetType = type;
+        duyetTargetId = targetId;
+
+        document.getElementById('duyet-doc-name').innerText = docName;
+        document.getElementById('duyet-password').value = '';
+        const errorEl = document.getElementById('duyet-error');
+        if (errorEl) {
+            errorEl.replaceChildren(document.createTextNode('Mật khẩu xác thực chưa đúng. Vui lòng kiểm tra lại.'));
+            errorEl.classList.add('hidden-view');
+        }
+        document.getElementById('modal-duyet').classList.remove('hidden-view');
+    }
+
+    function hideDuyetModal() {
+        document.getElementById('modal-duyet').classList.add('hidden-view');
+    }
+
+    async function confirmDuyetExecute() {
+        const pw = document.getElementById('duyet-password').value;
+        if (!pw) {
+            document.getElementById('duyet-error').classList.remove('hidden-view');
+            return;
+        }
+
+        const targetIds = Array.isArray(duyetTargetId) ? duyetTargetId : [duyetTargetId];
+
+        try {
+            const response = await fetch('/ldp/api/phe-duyet/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCookie('csrftoken')
+                },
+                body: JSON.stringify({
+                    type: duyetTargetType,
+                    targets: targetIds,
+                    password: pw
+                })
+            });
+
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Yêu cầu phê duyệt không thành công.');
+            hideDuyetModal();
+            showGlobalToast('Phê duyệt thành công', result.message || `Đã phê duyệt ${targetIds.length} mục.`);
+            await loadStateFromServer();
+            if (duyetTargetType === 'diem') renderDuyetDiem();
+            else if (duyetTargetType === 'phuc_khao') renderDuyetPhucKhao();
+            else if (duyetTargetType === 'thu_lao') renderDuyetThuLao();
+            if (activeViewId === 'view-home') renderHome();
+        } catch (error) {
+            const errorEl = document.getElementById('duyet-error');
+            if (errorEl) {
+                errorEl.textContent = error.message || 'Không thể kết nối máy chủ.';
+                errorEl.classList.remove('hidden-view');
+            }
+        }
+    }
+
+
+
+    async function loadAbsenceReviewCases() {
+        const body = document.getElementById('ldp-absence-cases');
+        if (!body) return;
+        try {
+            const response = await fetch('/tkcoithi/api/ho-so-vang-thi/');
+            const rows = await response.json();
+            if (!response.ok) throw new Error(rows.error || 'Không thể tải hồ sơ.');
+            body.innerHTML = rows.length ? rows.map(row => `<tr class="border-b"><td class="p-2">${escapeHtml(row.id)}<br><span class="text-gray-500">${escapeHtml(row.ma_lich_thi)}</span></td><td class="p-2">${escapeHtml(row.ma_sinh_vien)} · ${escapeHtml(row.ho_ten)}<br>${escapeHtml(row.hoc_phan)}</td><td class="p-2">${escapeHtml(row.hinh_thuc_nop === 'TruocKyThi' ? 'Đăng ký trước ngày thi' : 'Đột xuất')}<br>Hạn: ${escapeHtml(row.han_nop_ho_so || 'Theo hồ sơ trước thi')}${row.han_nop_ho_so_dieu_chinh ? `<br><span class="text-amber-700">Đã điều chỉnh: ${escapeHtml(row.ly_do_dieu_chinh_han)}</span>` : ''}</td><td class="p-2">${escapeHtml(row.ly_do)}${row.co_file_minh_chung ? `<br><a class="text-blue-700 underline" href="/tkcoithi/api/ho-so-vang-thi/${encodeURIComponent(row.id)}/minh-chung/">Tải tệp minh chứng</a>` : ''}</td><td class="p-2"><input class="border rounded p-1 w-full" data-absence-note="${escapeHtml(row.id)}" value="${escapeHtml(row.ghi_chu_xet_duyet || '')}" placeholder="Ghi chú; bắt buộc nếu từ chối"></td><td class="p-2">${row.trang_thai === 'ChoDuyet' ? `<button onclick="decideAbsenceCase('${escapeHtml(row.id)}','ChapNhan')" class="bg-green-700 text-white px-2 py-1 rounded mr-1">Chấp nhận</button><button onclick="decideAbsenceCase('${escapeHtml(row.id)}','TuChoi')" class="bg-red-700 text-white px-2 py-1 rounded">Từ chối</button>` : escapeHtml(row.trang_thai)}<br><span class="text-gray-500">${escapeHtml(row.nguoi_xet_duyet || '')}</span></td></tr>`).join('') : '<tr><td colspan="6" class="p-5 text-center text-gray-400">Không có hồ sơ.</td></tr>';
+        } catch (error) { body.innerHTML = `<tr><td colspan="5" class="p-5 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+    }
+
+    async function decideAbsenceCase(id, decision) {
+        const note = document.querySelector(`[data-absence-note="${CSS.escape(String(id))}"]`)?.value.trim() || '';
+        if (decision === 'TuChoi' && !note) return showGlobalToast('Thiếu lý do', 'Cần ghi chú lý do từ chối.', 'error');
+        try {
+            const response = await fetch('/tkcoithi/api/ho-so-vang-thi/xet-duyet/', {method: 'PUT', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({id, quyet_dinh: decision, ghi_chu_xet_duyet: note})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể xét hồ sơ.');
+            showGlobalToast('Đã cập nhật', `Hồ sơ ${id}: ${result.trang_thai}.`);
+            await loadAbsenceReviewCases();
+        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+    }
+    window.loadAbsenceReviewCases = loadAbsenceReviewCases;
+    window.decideAbsenceCase = decideAbsenceCase;
+
+    const reviewUrl='/ldp/api/mo-khoa-thanh-phan/';
+    async function loadComponentRequests(seq) {
+        const list=document.getElementById('component-requests'), count=document.getElementById('component-count');
+        list.replaceChildren();
+        try {
+            const pending=await portalData(reviewUrl,{cache:'no-store'});
+            if(seq!==gradeLoad)return;
+            count.textContent=pending.length+' chờ duyệt';
+            if(!pending.length)list.textContent='Không có yêu cầu chờ xử lý.';
+            for(const item of pending) {
+                const box=document.createElement('div');
+                box.className='border rounded p-3 space-y-2';
+                box.innerHTML=`<strong>${escapeHtml(item.lop_hp)} · ${escapeHtml(item.hoc_phan)}</strong>
+                <p>${escapeHtml(item.gv)} · ${escapeHtml(new Date(item.time).toLocaleString('vi-VN'))}</p>
+                <p class="break-words">Lý do · ${escapeHtml(item.reason)}</p>
+                <p>Phạm vi cả lớp, gồm ${item.expired} cột đã hết hạn khi gửi yêu cầu. Giữ nguyên điểm tổng kết đã duyệt.</p>
+                <textarea class="border rounded w-full p-2" maxlength="500" aria-label="Ý kiến xử lý" placeholder="Nhập ý kiến xử lý" required></textarea>
+                <div class="flex gap-2"><button class="rounded border px-3 py-2">Từ chối</button>
+                <button class="rounded bg-blue-900 text-white px-3 py-2">Duyệt mở khóa</button></div>`;
+                const buttons=box.querySelectorAll('button');
+                buttons.forEach((button,index)=>button.onclick=async()=>{
+                    const note=box.querySelector('textarea').value.trim();
+                    if(!note)return showGlobalToast('Thiếu thông tin','Hãy nhập ý kiến xử lý.','warning');
+                    const password=await askAction(button.textContent+' · '+item.lop_hp+'? Nhập mật khẩu xác nhận.',true);
+                    if(!password)return;
+                    buttons.forEach(b=>b.disabled=true);
+                    try {
+                        await portalData(reviewUrl,{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                            body:JSON.stringify({id:item.id,decision:index?'APPROVED':'REJECTED',password,note})});
+                        showGlobalToast('Đã xử lý yêu cầu',item.lop_hp);
+                        await loadCourseGradeApprovals();
+                    } catch(error) {buttons.forEach(b=>b.disabled=false);showGlobalToast('Không thể xử lý',error.message,'error');}
+                });
+                list.appendChild(box);
+            }
+        } catch(error) {if(seq===gradeLoad)count.textContent=error.message;}
+    }
+    let gradeLoad = 0, gradeRows = [], gradeClasses = [];
+    const gradeTerm = r => JSON.stringify([r.nam_hoc,r.hoc_ky]);
+    function renderGradeProgress() {
+        const selected = document.getElementById('grade-term').value;
+        loadSemesterDashboard(gradeClasses.length ? selected : '');
+        const matches = r=>!selected || gradeTerm(r)===selected;
+        const classes=gradeClasses.filter(matches), rows=gradeRows.filter(matches);
+        const sum=field=>classes.reduce((n,r)=>n+r[field],0);
+        document.getElementById('grade-progress').textContent = classes.length
+            ? `${classes.length} lớp · Đã duyệt ${sum('da_duyet')}/${sum('ghi_danh')} lượt · Chưa tổng hợp ${sum('chua_tong_hop')} · Cần tính lại ${sum('can_tong_hop_lai')} · Chờ duyệt ${sum('cho_duyet')} · Ngoài danh sách ${sum('ngoai_danh_sach')}`
+            : 'Chưa có lớp học phần.';
+        document.getElementById('grade-progress-rows').innerHTML = classes.map(r=>'<tr class="border-b">'+
+            [r.lop_hp+' · '+r.hoc_phan,r.nam_hoc+' / '+r.hoc_ky,r.ghi_danh,r.eligibility_block ? "Chưa chốt" : r.du_dieu_kien,r.chua_tong_hop,
+            r.can_tong_hop_lai,r.cho_duyet,r.da_duyet,r.ngoai_danh_sach].map(v=>'<td class="p-2">'+escapeHtml(String(v))+'</td>').join('')+'</tr>').join('');
+        const body=document.getElementById('course-grade-approvals');
+        body.innerHTML = rows.length ? rows.map(row => `<tr class="border-b"><td class="p-2">${escapeHtml(row.lop_hp)}<br>${escapeHtml(row.hoc_phan)}</td><td class="p-2">${escapeHtml(row.ma_sinh_vien)} · ${escapeHtml(row.ho_ten)}</td><td class="p-2 font-bold text-blue-900">${escapeHtml(row.diem_tong_ket)}</td><td class="p-2 font-bold">${escapeHtml(row.xep_loai_diem)}</td><td class="p-2">${(row.chi_tiet_tinh_diem.chi_tiet || []).map(part => `${escapeHtml(part.ten_cot_diem)}: ${escapeHtml(part.diem)} / ${escapeHtml(part.thang_diem_toi_da || '10')} (= ${escapeHtml(part.diem_quy_doi_thang_10 || part.diem)}/10) × ${escapeHtml(part.trong_so)}%${part.danh_gia_tu_xa ? ' · từ xa' : ''}`).join('<br>')}</td><td class="p-2">${escapeHtml(row.ma_quy_che_dao_tao)}<br>${escapeHtml(row.trang_thai)}</td><td class="p-2">${row.chi_tiet_tinh_diem.can_tong_hop_lai ? (row.chi_tiet_tinh_diem.thay_doi_thanh_phan ? 'Điểm thành phần thay đổi · Cần tổng hợp lại' : 'Cần tổng hợp lại sau phúc khảo') : `<button onclick="approveCourseGrade('${escapeHtml(row.id)}')" class="bg-green-700 text-white px-2 py-1 rounded">PHÊ DUYỆT</button>`}</td></tr>`).join('') : '<tr><td colspan="7" class="p-5 text-center text-gray-400">Không có điểm học phần chờ phê duyệt.</td></tr>';
+    }
+    window.renderGradeProgress = renderGradeProgress;
+
+    async function loadCourseGradeApprovals() {
+        const sel = document.getElementById('grade-term'), seq = ++gradeLoad;
+        if (!sel) return;
+        loadComponentRequests(seq);
+        const previous = sel.value;
+        sel.disabled = true;
+        gradeClasses=[]; gradeRows=[];
+        renderGradeProgress();
+        const status = document.getElementById('grade-progress');
+        status.textContent = 'Đang đối chiếu…';
+        try {
+            const result=await Promise.all(['tien-do-hoc-ky/','diem-hoc-phan/?trang_thai=ChoDuyet'].map(async path=>{
+                const response=await fetch('/ldp/api/'+path,{cache:'no-store'});
+                if(!response.ok) throw new Error('Không tải được tiến độ. Vui lòng tải lại.');
+                return response.json();
+            }));
+            if(seq!==gradeLoad) return;
+            [gradeClasses,gradeRows]=result;
+            const terms=new Map(gradeClasses.map(r=>[gradeTerm(r),r.nam_hoc+' · HK '+r.hoc_ky]));
+            sel.replaceChildren(new Option('Tất cả',''),...Array.from(terms,([k,v])=>new Option(v,k)));
+            if(terms.has(previous)) sel.value=previous;
+            sel.disabled=false;
+            renderGradeProgress();
+        } catch(error) { if(seq===gradeLoad) status.textContent=error.message; }
+    }
+    async function approveCourseGrade(id) {
+        const password = document.getElementById('course-grade-password')?.value;
+        if (!password) return showGlobalToast('Thiếu mật khẩu', 'Nhập mật khẩu xác nhận phê duyệt.', 'error');
+        try {
+            const response = await fetch('/ldp/api/phe-duyet/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({type: 'diem_hoc_phan', targets: [String(id)], versions:{[id]:gradeRows.find(r=>String(r.id)===String(id))?.ngay_tong_hop}, password})});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Không thể phê duyệt điểm.');
+            showGlobalToast('Đã phê duyệt', `Đã duyệt điểm học phần ${id}.`);
+            document.dispatchEvent(new Event('results-changed'));
+            await loadCourseGradeApprovals();
+        } catch (error) { showGlobalToast('Lỗi phê duyệt', error.message, 'error'); }
+    }
+    window.loadCourseGradeApprovals = loadCourseGradeApprovals;
+    window.approveCourseGrade = approveCourseGrade;
+
+
+</script>

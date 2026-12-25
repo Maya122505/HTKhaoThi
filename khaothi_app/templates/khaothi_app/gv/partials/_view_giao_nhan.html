@@ -1,0 +1,132 @@
+<!-- VIEW: Giao nhận -->
+<div id="view-giao-nhan" class="view-section hidden-view max-w-6xl mx-auto h-full animate-fade-in flex flex-col">
+    <div class="flex justify-between items-end mb-6 border-b border-gray-200 pb-4">
+        <div>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="arrow-right-left" class="w-6 h-6 text-blue-600"></i> Quản lý Giao nhận túi phách</h2>
+        </div>
+    </div>
+
+    <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden flex flex-1 min-h-[450px]">
+        <!-- Sidebar tabs -->
+        <div class="w-64 bg-gray-50 border-r border-gray-200 p-4 flex flex-col gap-2 shrink-0">
+            <button id="gv-tab-btn-nhan" onclick="switchGvGiaoNhanTab('nhan')" class="text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 text-gray-600 hover:bg-gray-100 font-sans shadow-none">
+                <i data-lucide="inbox" class="w-4 h-4"></i> Phiếu chờ nhận
+                <span id="gv-badge-cho-nhan" class="ml-auto bg-red-500 text-white text-xs px-2 py-0.5 rounded-full shadow-sm animate-pulse">0</span>
+            </button>
+            <button id="gv-tab-btn-tao" onclick="switchGvGiaoNhanTab('tao')" class="text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 text-gray-600 hover:bg-gray-100 font-sans shadow-none">
+                <i data-lucide="send" class="w-4 h-4"></i> Trả túi bài thi (Loại 1)
+            </button>
+            <button id="gv-tab-btn-lich-su" onclick="switchGvGiaoNhanTab('lich-su')" class="text-left px-4 py-3 rounded font-semibold transition flex items-center gap-2 text-gray-600 hover:bg-gray-100 font-sans shadow-none">
+                <i data-lucide="history" class="w-4 h-4"></i> Lịch sử giao nhận
+            </button>
+        </div>
+
+        <!-- Main Content Area -->
+        <div class="flex-1 p-6 overflow-y-auto bg-white relative">
+            <!-- Tab: Phiếu chờ nhận -->
+            <div id="gv-tab-content-nhan" class="animate-fade-in flex flex-col h-full">
+                <h3 class="font-bold text-lg text-gray-800 mb-4 border-b border-gray-100 pb-2">Phiếu nhận bàn giao từ Giáo vụ</h3>
+                <div id="gv-gn-list-cho-nhan" class="space-y-4"></div>
+
+                <div id="gv-gn-detail-nhan" class="hidden-view bg-white border border-gray-200 rounded-lg shadow-sm flex flex-col absolute inset-6 z-10 animate-fade-in-up">
+                    <div class="bg-gray-50 p-4 border-b border-gray-200 flex justify-between items-center rounded-t-lg">
+                        <button onclick="hideGvGnDetailNhan()" class="text-sm text-gray-600 hover:text-[#9e1c22] font-bold flex items-center gap-1"><i data-lucide="arrow-left" class="w-4 h-4"></i> Quay lại</button>
+                        <span class="bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full text-xs font-bold border border-yellow-200 animate-pulse">Chờ nhận bài</span>
+                    </div>
+                    <div class="p-6 flex-1 overflow-y-auto">
+                        <h2 class="text-xl font-bold text-blue-900 mb-4">Chi tiết: Phiếu nhận bàn giao bài chấm thi</h2>
+                        <div class="grid grid-cols-2 gap-6 mb-6">
+                            <div class="bg-gray-50 p-4 rounded border border-gray-200 text-sm space-y-1.5">
+                                <p><span class="text-gray-500 w-24 inline-block">Mã bàn giao:</span> <strong class="font-mono text-gray-800" id="gv-gn-detail-nhan-id">—</strong></p>
+                                <p><span class="text-gray-500 w-24 inline-block">Bên giao:</span> <strong id="gv-gn-detail-nhan-giao">Giáo vụ Khoa</strong></p>
+                                <p><span class="text-gray-500 w-24 inline-block">Loại bàn giao:</span> <span class="text-blue-600 font-semibold" id="gv-gn-detail-nhan-type">Giáo vụ bàn giao túi phách (Loại 2)</span></p>
+                            </div>
+                            <div class="bg-gray-50 p-4 rounded border border-gray-200 text-sm">
+                                <p class="text-gray-500 mb-1">Tài liệu đính kèm:</p>
+                                <a id="gv-gn-detail-attachment-link" href="#" target="_blank" class="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 font-bold bg-white px-2 py-1.5 rounded border border-blue-100 shadow-sm transition"><i data-lucide="file-text" class="w-4 h-4"></i> <span id="gv-gn-detail-attachment-name">Danh_Sach_Phan_Phong.pdf</span></a>
+                            </div>
+                        </div>
+                        <h3 class="font-bold text-gray-800 mb-2 text-sm">Danh sách các túi phách đính kèm:</h3>
+                        <table class="w-full text-left text-sm border">
+                            <thead class="bg-gray-100 text-gray-600"><tr><th class="px-4 py-2">Mã túi phách</th><th class="px-4 py-2">Học phần</th><th class="px-4 py-2 text-center">Số lượng bài</th></tr></thead>
+                            <tbody class="divide-y divide-gray-100" id="gv-gn-detail-nhan-tbody">
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="bg-gray-50 p-4 border-t border-gray-200 rounded-b-lg flex justify-end gap-4">
+                        <button onclick="handleGvTuChoiNhanPhieu()" class="px-5 py-2 rounded font-bold text-red-600 bg-white border border-red-200 hover:bg-red-50 flex items-center gap-1 shadow-sm font-sans">
+                            <i data-lucide="x-circle" class="w-4 h-4"></i> TỪ CHỐI NHẬN
+                        </button>
+                        <button onclick="showGvGnKyNhanModal()" class="px-5 py-2 rounded font-bold text-white bg-green-600 hover:bg-green-700 flex items-center gap-1 shadow font-sans">
+                            <i data-lucide="check-circle" class="w-4 h-4"></i> XÁC NHẬN
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Tạo phiếu Giao/Trả -->
+            <div id="gv-tab-content-tao" class="hidden-view animate-fade-in h-full flex flex-col">
+                <h3 class="font-bold text-lg text-gray-800 mb-2 border-b border-gray-100 pb-2">Khởi tạo phiếu trả bài đã chấm cho Giáo vụ Khoa</h3>
+                <div class="flex gap-6 flex-1">
+                    <div class="w-1/2 flex flex-col gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Bên tiếp nhận:</label>
+                            <input type="text" readonly value="Giáo vụ Khoa (dvcm)" class="w-full p-2.5 border border-gray-300 rounded text-sm bg-gray-50 outline-none font-bold text-gray-800" />
+                        </div>
+                        <div class="flex-1 flex flex-col">
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Chọn các túi bài thi đã hoàn tất chấm điểm:</label>
+                            <div class="border border-gray-300 rounded p-2 bg-gray-50 flex-1 overflow-y-auto space-y-1" id="gv-gn-list-tui-kha-dung"></div>
+                        </div>
+                    </div>
+                    <div class="w-1/2 flex flex-col justify-between">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Đính kèm bảng điểm chi tiết đã xác nhận (nếu có):</label>
+                            <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center bg-gray-50 text-gray-400 text-center hover:bg-gray-100 cursor-pointer">
+                                <i data-lucide="upload-cloud" class="w-8 h-8 mb-2 text-blue-500"></i>
+                                <span class="text-xs font-bold text-gray-700">Tải lên file scan bảng điểm (.pdf)</span>
+                            </div>
+                        </div>
+                        <button onclick="handleGvExecuteTaoPhieu()" class="w-full bg-[#9e1c22] text-white font-bold py-3.5 rounded shadow hover:bg-red-800 flex justify-center items-center gap-2 text-base mt-4 font-sans">
+                            <i data-lucide="send" class="w-4 h-4"></i> GỬI PHIẾU BÀN GIAO TRẢ BÀI
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Lịch sử phiếu -->
+            <div id="gv-tab-content-lich-su" class="hidden-view animate-fade-in flex flex-col h-full">
+                <h3 class="font-bold text-lg text-gray-800 mb-4 border-b border-gray-100 pb-2">Nhật ký giao nhận túi bài thi của bạn</h3>
+                <div class="overflow-x-auto flex-1">
+                    <table class="w-full text-left text-sm">
+                        <thead class="bg-gray-50 text-gray-600 border-b">
+                            <tr>
+                                <th class="px-4 py-3 font-semibold">Mã phiếu</th>
+                                <th class="px-4 py-3 font-semibold">Mô tả quy trình</th>
+                                <th class="px-4 py-3 font-semibold">Luồng luân chuyển</th>
+                                <th class="px-4 py-3 font-semibold text-center">Số lượng</th>
+                                <th class="px-4 py-3 font-semibold text-center">Trạng thái phiếu</th>
+                            </tr>
+                        </thead>
+                        <tbody id="gv-gn-lich-su-tbody" class="divide-y divide-gray-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Ký nhận điện tử nội bộ cho Giảng viên -->
+    <div id="modal-gv-gn-ky-nhan" class="hidden-view fixed inset-0 bg-black/60 z-[100] flex items-center justify-center animate-fade-in">
+        <div class="bg-white rounded-xl shadow-2xl p-6 w-96 max-w-sm flex flex-col gap-4 border border-gray-100">
+            <h3 class="font-bold text-gray-800 text-base">Xác nhận điện tử nội bộ</h3>
+            <p class="text-xs text-gray-500 leading-relaxed" id="modal-gv-gn-ky-nhan-desc">Vui lòng nhập mật khẩu tài khoản của bạn để xác thực trách nhiệm và nhận túi phách bài thi.</p>
+            <div>
+                <input type="password" id="gv-gn-ky-nhan-pw" placeholder="Mật khẩu của bạn" class="w-full p-2.5 border rounded outline-none text-xs focus:border-[#9e1c22]" />
+                <span id="gv-gn-ky-nhan-error" class="hidden-view text-[10px] text-red-600 font-bold block mt-1">Mật khẩu không chính xác! Hãy kiểm tra lại.</span>
+            </div>
+            <div class="flex gap-3 justify-end text-xs font-bold pt-2">
+                <button onclick="hideGvGnKyNhanModal()" class="px-4 py-2 border rounded text-gray-600 hover:bg-gray-50 font-sans">Hủy bỏ</button>
+                <button onclick="confirmGvGnKyNhanExecute()" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded font-sans">Xác nhận nhận bài</button>
+            </div>
+        </div>
+    </div>
+</div>
