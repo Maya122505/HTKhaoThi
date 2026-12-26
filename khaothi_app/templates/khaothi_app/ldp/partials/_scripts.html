@@ -19,12 +19,7 @@
     let duyetTargetType = ""; // 'diem', 'pk', 'thulao'
     let duyetTargetId = "";   // item id
 
-    window.onload = async function() {
-        initIcons();
-        await loadStateFromServer();
-        const savedViewId = sessionStorage.getItem('ldp_activeViewId');
-        navigate(savedViewId || 'view-home');
-    };
+    {% include 'khaothi_app/_shared/_lazy_navigation.html' with portal='ldp' %}
 
     function initIcons() { window.lucide?.createIcons(); }
 
@@ -38,9 +33,12 @@
         return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     }
 
-    async function loadStateFromServer() {
+    async function loadStateFromServer(overview = false) {
+        const requestId = ++stateRequest;
         try {
-            const data = await portalData('/api/get_state/');
+            const url = '/api/get_state/?scope=approvals';
+            const data = await (overview ? takeOverview() : portalData(url, {cache:'no-store'}));
+            if (requestId !== stateRequest) return false;
 
             settlements=data.settlements||[];
             kyThiData = data.kyThiData || [];
@@ -53,9 +51,14 @@
             phieuGiaoNhanData = data.phieuGiaoNhanData;
             canBoCoiThiData = data.canBoCoiThiData;
             phucKhaoData = data.phucKhaoData;
-            isStateLoaded = true;
+            isStateLoaded = detailsLoaded = !overview;
+            overviewLoaded = true;
+            return true;
         } catch(e) {
+            if (requestId !== stateRequest) return false;
+            isStateLoaded = overviewLoaded = detailsLoaded = false;
             showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+            return false;
         }
     }
 
@@ -126,7 +129,7 @@ async function loadThayTheCoiThi() {
     }
     window.navigatePheDuyet = navigatePheDuyet;
 
-    function navigate(viewId) {
+    function showPortalView(viewId) {
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
         const targetView = document.getElementById(viewId);
         if(targetView) targetView.classList.remove('hidden-view');
@@ -243,7 +246,7 @@ async function loadThayTheCoiThi() {
             return;
         }
 
-        list.forEach(t => {
+        leftList.innerHTML = list.map(t => {
             let cbCol = `<span class="text-gray-300 w-4 inline-block text-center">-</span>`;
             let badge = `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-[10px] font-bold">✓ Đã duyệt</span>`;
 
@@ -257,7 +260,7 @@ async function loadThayTheCoiThi() {
             const isSelected = (selectedDuyetTuiId === t.id);
             const activeClass = isSelected ? 'bg-blue-50/80 border-l-4 border-l-[#9e1c22]' : 'hover:bg-gray-50 border-l-4 border-l-transparent';
 
-            leftList.innerHTML += `
+            return `
                 <div onclick="selectDuyetItem('${t.id}')" class="p-3.5 cursor-pointer transition-all flex items-center justify-between ${activeClass}" id="duyet-item-row-${t.id}">
                     <div class="flex items-center gap-3">
                         ${cbCol}
@@ -273,7 +276,7 @@ async function loadThayTheCoiThi() {
                     <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
                 </div>
             `;
-        });
+        }).join('');
 
         if (list.length > 0) {
             const exists = list.find(t => t.id === selectedDuyetTuiId);

@@ -8,25 +8,42 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 
-def firestore_assignments():
+def firestore_assignments(params=None):
     from ..models import PhanCongCoiThi, GiangVien, LichThi, CaThi, KyThi, Khoa, BoMon
     from .firestore_repository import FirestoreRepository
 
     assignments = FirestoreRepository(PhanCongCoiThi).list(filters={'trang_thai': 'HieuLuc'})
+    params = params or {}
+    if not assignments:
+        return
+    schedules = FirestoreRepository(LichThi).get_many(row['lich_thi_id'] for row in assignments)
+    shifts = FirestoreRepository(CaThi).get_many(row['ca_thi_id'] for row in schedules.values())
+    def exam_key(row):
+        return shifts[schedules[row['lich_thi_id']]['ca_thi_id']]['ky_thi_id']
+    if params.get('ma_ky_thi'):
+        assignments = [row for row in assignments if exam_key(row) == params['ma_ky_thi']]
+    exams = FirestoreRepository(KyThi).get_many(exam_key(row) for row in assignments)
+    if params.get('hoc_ky'):
+        assignments = [row for row in assignments if exams[exam_key(row)]['hoc_ky'] == params['hoc_ky']]
+    if not assignments:
+        return
+    lecturers = FirestoreRepository(GiangVien).get_many(row['can_bo_id'] for row in assignments)
+    search = params.get('q', '').strip().lower()
+    if search:
+        assignments = [row for row in assignments if search in
+                       f"{row['can_bo_id']} {lecturers[row['can_bo_id']]['ho_ten']}".lower()]
+        lecturers = {r['can_bo_id']: lecturers[r['can_bo_id']] for r in assignments}
+    if not assignments:
+        return
     from django.conf import settings
     if settings.FIREBASE_NATIVE_INVIGILATION:
         from .firestore_invigilation import overlay_confirmations
         overlay_confirmations(assignments)
-    lecturers = FirestoreRepository(GiangVien).get_many(row['can_bo_id'] for row in assignments)
-    schedules = FirestoreRepository(LichThi).get_many(row['lich_thi_id'] for row in assignments)
-    shifts = FirestoreRepository(CaThi).get_many(row['ca_thi_id'] for row in schedules.values())
-    exams = FirestoreRepository(KyThi).get_many(row['ky_thi_id'] for row in shifts.values())
     departments = FirestoreRepository(BoMon).get_many(row.get('bo_mon_id') for row in lecturers.values())
     faculties = FirestoreRepository(Khoa).get_many([row.get('khoa_id') for row in lecturers.values()] + [row.get('khoa_id') for row in departments.values()])
     for assignment in sorted(assignments, key=lambda row: row['_source_pk']):
         lecturer = lecturers[assignment['can_bo_id']]
-        schedule = schedules[assignment['lich_thi_id']]
-        exam = exams[shifts[schedule['ca_thi_id']]['ky_thi_id']]
+        exam = exams[exam_key(assignment)]
         faculty_id = departments[lecturer['bo_mon_id']]['khoa_id'] if lecturer.get('bo_mon_id') else lecturer.get('khoa_id')
         faculty = faculties[faculty_id] if faculty_id else {}
         yield SimpleNamespace(

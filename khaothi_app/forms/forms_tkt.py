@@ -50,7 +50,7 @@ class CaThiForm(forms.ModelForm):
         return cleaned
 
 class LapLichThiForm(forms.Form):
-    ca_thi = forms.ModelChoiceField(queryset=CaThi.objects.all(), widget=forms.Select(attrs={'class': 'form-select'}))
+    ca_thi = forms.ModelChoiceField(queryset=CaThi.objects.select_related('ky_thi'), widget=forms.Select(attrs={'class': 'form-select'}))
     hoc_phan = forms.ModelChoiceField(queryset=HocPhan.objects.all(), widget=forms.Select(attrs={'class': 'form-select'}))
     phong_thi = forms.ModelChoiceField(queryset=PhongThi.objects.all(), widget=forms.Select(attrs={'class': 'form-select'}))
 class NhapDiemLan2SBDForm(forms.Form):

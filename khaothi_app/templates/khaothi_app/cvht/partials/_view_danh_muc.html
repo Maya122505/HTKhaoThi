@@ -18,6 +18,7 @@
         </div>
         <form class="flex gap-2 flex-wrap" onsubmit="event.preventDefault();loadCatalogPage(1)">
             <input id="catalog-search" aria-label="Tra cứu theo mã" placeholder="Tìm theo mã nội bộ hoặc ID MIS" class="flex-1 min-w-48 border p-2 rounded">
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="catalog-exact" class="accent-blue-900">Khớp đúng mã (phân biệt hoa thường)</label>
             <button class="px-4 py-2 rounded bg-gray-100 font-semibold">Tra cứu</button>
             <a id="catalog-template" class="border rounded px-4 py-2 font-semibold text-blue-900" hidden>Tải mẫu Excel</a>
             <button type="button" disabled id="catalog-export" onclick="exportCatalogData()" title="Tải các bản ghi chưa liên kết MIS để đối chiếu" class="border rounded px-4 py-2 font-semibold text-blue-900 disabled:opacity-50">Xuất để đối chiếu</button>

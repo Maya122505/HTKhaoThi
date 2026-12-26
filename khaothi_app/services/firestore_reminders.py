@@ -99,7 +99,10 @@ def project_audit(event_id, record):
 
     with transaction.atomic():
         with connection.cursor() as cursor:
-            cursor.execute('INSERT OR IGNORE INTO khaothi_native_reminder_audit_receipt(event_id) VALUES (%s)', [event_id])
+            if connection.vendor == 'sqlite':
+                cursor.execute('INSERT OR IGNORE INTO khaothi_native_reminder_audit_receipt(event_id) VALUES (%s)', [event_id])
+            else:
+                cursor.execute('INSERT INTO khaothi_native_reminder_audit_receipt(event_id) VALUES (%s) ON CONFLICT (event_id) DO NOTHING', [event_id])
             created = cursor.rowcount == 1
             if created:
                 audit = AuditLog.objects.create(actor_id=record['actor_id'], action=record['action'])

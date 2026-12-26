@@ -275,25 +275,28 @@ class OperationsAPI(RoleAPIView):
                 return Response({'error': 'Mốc phân trang không hợp lệ.'}, status=400)
             business = query.get('kind') == 'business'
             model = AuditLog if business else AccessEvent
-            rows = FirestoreRepository(model).list()
             actor_filter = query.get('actor', '').strip()
-            users = {r.get('_source_pk'): r for r in FirestoreRepository(User).list()}
+            accounts = FirestoreRepository(User)
+            filters = {}
+            users = {}
+            if actor_filter:
+                users = {r['_source_pk']: r for r in accounts.list(filters={'username': actor_filter}, limit=1)}
+                if users:
+                    filters['actor_id'] = next(iter(users))
+            logs = [] if actor_filter and not users else FirestoreRepository(model).recent(
+                51, before=int(before) if before else None, filters=filters,
+                failed=not business and query.get('failed') == '1')
+            if not actor_filter:
+                users = accounts.get_many(r.get('actor_id') for r in logs[:50])
             result = []
-            for row in rows:
+            for row in logs:
                 actor = users.get(row.get('actor_id'), {})
-                if actor_filter and actor.get('username') != actor_filter:
-                    continue
-                if before and str(row.get('_source_pk', '')).isdigit() and int(row['_source_pk']) >= int(before):
-                    continue
-                if not business and query.get('failed') == '1' and (row.get('status') or 0) < 400:
-                    continue
                 result.append({
                     'id': row.get('_source_pk'),
                     'actor': actor.get('username'),
                     'at': row.get('timestamp') if business else row.get('at'),
                     'detail': row.get('action') if business else f"{row.get('role')} · {row.get('method')} {row.get('endpoint')} · HTTP {row.get('status')}",
                 })
-            result.sort(key=lambda item: int(item['id']) if str(item.get('id')).isdigit() else 0, reverse=True)
             batch = result[:51]
             rows = batch[:50]
         else:

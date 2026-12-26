@@ -36,10 +36,16 @@ google-services.json
 /client_error.txt
 *.log
 
-# Internal documentation, tests & helper scripts
+# Internal documentation, tests, benchmarks & demo scripts
 /docs/
+/BAN_GIAO_AI.md
+/Mo_Demo.cmd
+/benchmark_*.py
 khaothi_app/tests.py
-khaothi_app/test_*.py
+khaothi_app/test*.py
+khaothi_app/phase4_edge.py
+khaothi_app/management/commands/demo_*.py
 khaothi_project/browser_test_settings.py
+khaothi_project/demo_settings.py
 /check.py
 /run_makemigrations.py

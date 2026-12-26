@@ -1,4 +1,57 @@
 /* Shared portal layout. Wide tables keep their own horizontal scroll area. */
+:root { --portal-red:#9e1c22; --portal-ease:cubic-bezier(.2,.7,.3,1); --portal-time:180ms }
+#portal-loading {padding:1rem;text-align:center;color:#334155;background:white;border:1px solid #e2e8f0;border-radius:.65rem;font-size:.875rem}
+#portal-loading ~ #view-home {display:none!important}
+body > nav .nav-btn {font-size:.875rem;font-weight:600}
+body > nav .nav-btn:is([aria-current="page"],[class~="bg-[#801418]"]) {background:#801418;border-bottom-color:#005691}
+.view-section > :first-child h2, .view-section > h2:first-child {font-weight:700;color:#1c398e;line-height:1.3;font-size:clamp(1.15rem,2vw,1.5rem)}
+#view-home > .grid:is(.grid-cols-3,.grid-cols-4) {gap:1rem;margin-bottom:1.5rem}
+#view-home > .grid > .border-l-4 {padding:1.1rem;border-radius:.65rem;gap:.5rem}
+#view-home > .grid > .border-l-4 > * {margin-block:0}
+#view-home > .grid > .border-l-4 > .flex {gap:.5rem;align-items:center;min-height:2rem}
+#view-home > .grid > .border-l-4 svg {flex-shrink:0}
+.view-section table thead {background-color:#f1f5f9;color:#334155}
+.view-section table th {font-weight:600;font-size:.8rem;padding-block:.75rem}
+.view-section tbody tr:hover {background-color:#f8fafc}
+.view-section :is(input:not([type]),input[type="search"],input[type="text"],select):not(td *) {
+    min-height:2.35rem;border-radius:.4rem;font-size:.825rem;border-color:#cbd5e1
+}
+:is(.view-section,dialog.vnuk,.fixed.inset-0) button:is(.border,.text-white):not(td *) {
+    border-radius:.4rem;min-height:2.25rem;font-size:.8rem;font-weight:600
+}
+.view-section button.text-white:is(.bg-indigo-600,.bg-indigo-700,.bg-blue-600,.bg-blue-700,.bg-blue-800,.bg-blue-900,[class~="bg-[#9e1c22]"]) {background-color:var(--portal-red)}
+.view-section button.text-white:enabled:hover {filter:brightness(.92)}
+:is(dialog.vnuk,.fixed.inset-0[id*="modal"]) > .bg-white,dialog.vnuk {border-radius:.75rem;max-height:92dvh;overflow:auto}
+dialog.vnuk {max-width:min(95vw,var(--container-2xl,42rem))}
+dialog#vnuk-dialog {max-width:min(95vw,28rem)}
+@keyframes portalFade {from {opacity:0} to {opacity:1}}
+@keyframes portalEnter {from {opacity:0;translate:0 5px} to {opacity:1;translate:0 0}}
+@keyframes portalMenu {from {opacity:0;translate:0 -4px} to {opacity:1;translate:0 0}}
+@keyframes portalShake {25% {translate:-3px 0} 75% {translate:3px 0}}
+@media (prefers-reduced-motion:no-preference) {
+    :is(.view-section,.animate-fade-in,.fixed.inset-0) {animation:portalFade var(--portal-time) var(--portal-ease)}
+    :is(.animate-fade-in-down,.dropdown-menu) {animation:portalMenu var(--portal-time) var(--portal-ease)}
+    :is(.animate-fade-in-up,.animate-scale-up,dialog[open].vnuk,#vnuk-notices > div,.fixed.inset-0 > .bg-white) {
+        animation:portalEnter var(--portal-time) var(--portal-ease)
+    }
+    .animate-shake {animation:portalShake 220ms ease-in-out}
+    :is(button,.nav-btn,input,select,textarea,.transition-all,.transition-transform,.transition-shadow) {
+        transition:color 150ms,background-color 150ms,border-color 150ms,box-shadow 150ms,filter 150ms,scale 150ms
+    }
+    .view-section :is(.animate-pulse,.animate-bounce,.animate-bounce-slow),header .animate-pulse {animation:none}
+    @media (max-width:1000px) {body > nav:not(.menu-closed) {animation:portalMenu var(--portal-time) var(--portal-ease)}}
+}
+@media (prefers-reduced-motion:reduce) {
+    *,*::before,*::after {animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media (max-width:760px) {
+    #view-home .grid button {overflow-wrap:anywhere;padding-inline:.5rem}
+    #dash-tui-pagination {flex-wrap:wrap;gap:.5rem;overflow-wrap:anywhere}
+    #dash-tui-pagination > div {display:flex;flex-wrap:wrap}
+    #view-home > .flex:has(#dash-tui-tbody) {display:grid;grid-template-columns:minmax(0,1fr);width:100%}
+    #view-home .flex:has(#dash-tui-tbody) > div {max-width:100%;min-width:0}
+    #view-home .overflow-x-auto:has(#dash-tui-tbody) {width:100%;contain:inline-size}
+}
 .portal-menu-toggle {display:none}
 body > main, .view-section, .view-section :is(.flex,.grid) > * {min-width:0}
 #profile-modal, [id$="gn-detail-nhan"] {overflow-wrap:anywhere}

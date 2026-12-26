@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "khaothi_lophocphansinhvien",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "lop_hp_id", "order": "ASCENDING"},
+        {"fieldPath": "sinh_vien_id", "order": "ASCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -42,41 +42,46 @@
     let traCuuPageSize = 3;
     let detailActiveTab = "view";
 
-    async function loadStateFromServer() {
+    async function loadStateFromServer(overview = false) {
+        const requestId = ++stateRequest;
         try {
-            const data = await portalData('/api/get_state/');
+            const url = '/api/get_state/';
+            const data = await (overview ? takeOverview() : portalData(url, {cache:'no-store'}));
+            if (requestId !== stateRequest) return false;
 
             kyThiData = data.kyThiData || [];
             caThiData = data.caThiData || [];
             lichThiData = data.lichThiData || [];
             hocPhiData = data.hocPhiData || [];
             lopThiDiemData = data.lopThiDiemData || [];
-            phongThiData = data.phongThiGocData;
+            phongThiData = data.phongThiGocData || [];
+            pendingRooms = data.pendingRooms ?? 0;
             tuiBaiData = data.tuiPhachData;
             phieuGiaoNhanData = data.phieuGiaoNhanData;
             canBoCoiThiData = data.canBoCoiThiData;
             phucKhaoData = data.phucKhaoData;
             actorUsersData = data.actorUsers || [];
-            isStateLoaded = true;
+            isStateLoaded = detailsLoaded = !overview;
+            overviewLoaded = true;
+            return true;
         } catch (e) {
+            if (requestId !== stateRequest) return false;
+            isStateLoaded = overviewLoaded = detailsLoaded = false;
             showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+            return false;
         }
     }
 
 
 
-    window.onload = async function () {
-        initIcons();
-        await loadStateFromServer();
-        const savedViewId = sessionStorage.getItem('tkct_activeViewId');
-        navigate(savedViewId || 'view-home');
-    };
+    let pendingRooms = 0;
+    {% include 'khaothi_app/_shared/_lazy_navigation.html' with portal='tkct' %}
 
     function initIcons() {
         window.lucide?.createIcons();
     }
 
-    function navigate(viewId) {
+    function showPortalView(viewId) {
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
         const targetView = document.getElementById(viewId);
         if (targetView) targetView.classList.remove('hidden-view');
@@ -153,7 +158,7 @@
     // ==========================================================
     function renderDashboard() {
         // Sửa lỗi trạng thái Chưa làm phách
-        const countPhongCho = phongThiData.filter(p => p.status === "Chưa làm phách").length;
+        const countPhongCho = !isStateLoaded ? pendingRooms : phongThiData.filter(p => p.status === "Chưa làm phách").length;
         const countTuiDoiChieu = tuiBaiData.filter(t => t.status === "Đã tạo phách").length;
         const countTuiDaKhoa = tuiBaiData.filter(t => t.status === "Đã khóa phách").length;
         const countPhieuMoi = phieuGiaoNhanData.filter(p => p.canRespond).length;
@@ -198,7 +203,7 @@
             // 2. Thông báo phòng chờ làm phách
             if (countPhongCho > 0) {
                 html += `
-                <div class="p-3 bg-orange-50 border border-orange-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-orange-100 transition-colors" onclick="navigate('view-tao-tui')">
+                <div class="p-3 bg-orange-50 border border-orange-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-orange-100 transition-colors" onclick="navigate('view-tao-tui-bai')">
                     <div class="bg-white p-1.5 rounded-full shadow-sm text-orange-600 shrink-0"><i data-lucide="layers" class="w-4 h-4"></i></div>
                     <div>
                         <h4 class="text-sm font-bold text-gray-800">Yêu cầu tạo túi bài thi & làm phách</h4>
@@ -210,7 +215,7 @@
             // 3. Thông báo túi chờ đối chiếu đầu phách
             if (countTuiDoiChieu > 0) {
                 html += `
-                <div class="p-3 bg-blue-50 border border-blue-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-blue-100 transition-colors animate-pulse" onclick="navigate('view-doi-chieu')">
+                <div class="p-3 bg-blue-50 border border-blue-100 rounded-lg flex gap-3 items-start cursor-pointer hover:bg-blue-100 transition-colors animate-pulse" onclick="navigate('view-nhap-doi-chieu')">
                     <div class="bg-white p-1.5 rounded-full shadow-sm text-blue-600 shrink-0"><i data-lucide="file-search" class="w-4 h-4"></i></div>
                     <div>
                         <h4 class="text-sm font-bold text-gray-800">Yêu cầu đối chiếu đầu phách</h4>
@@ -267,7 +272,7 @@
                 <tr class="hover:bg-gray-50 border-b border-gray-100 text-xs">
                     <td class="px-4 py-2.5 font-mono font-bold text-blue-900">${t.id}</td>
                     <td class="px-4 py-2.5 text-gray-700">${t.subjectName}</td>
-                    <td class="px-4 py-2.5 text-center font-medium">${t.papers} bài / ${t.rooms.length} phòng</td>
+                    <td class="px-4 py-2.5 text-center font-medium">${t.papers} bài / ${t.roomCount ?? t.rooms.length} phòng</td>
                     <td class="px-4 py-2.5 text-center">${statusBadge}</td>
                 </tr>
             `;

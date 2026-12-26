@@ -3,12 +3,14 @@
 {% block title %}Cổng thông tin Lãnh đạo phòng - VNUK{% endblock %}
 
 {% block content %}
+    {% include 'khaothi_app/_shared/_overview_start.html' with portal='ldp' %}
     {% include 'khaothi_app/_shared/_header.html' with actor_info='khaothi_app/ldp/partials/_actor_info.html' %}
 
     {% include 'khaothi_app/ldp/partials/_ldp_tabs.html' %}
 
     <!-- Main Container -->
     <main class="flex-1 max-w-[1500px] mx-auto w-full p-6 relative">
+        <div id="portal-loading" role="status">Đang tải dữ liệu…</div>
         
 
         {% include 'khaothi_app/ldp/partials/_view_home.html' %}

@@ -1,0 +1,43 @@
+    let navigationId = 0, stateRequest = 0;
+    let overviewLoaded = false, detailsLoaded = false;
+    let pendingLoad = null;
+    document.addEventListener('DOMContentLoaded', () => {
+        if (!navigationId) navigate(sessionStorage.getItem('{{ portal }}_activeViewId') || 'view-home');
+    }, {once:true});
+
+    async function navigate(viewId) {
+        if (!document.getElementById(viewId)?.classList.contains('view-section')) viewId = 'view-home';
+        const sequence = ++navigationId;
+        const overview = viewId === 'view-home';
+        const independent = {% if portal == 'ldp' %}['view-bang-diem-hp', 'view-vang-thi', 'view-thay-the-coi-thi'].includes(viewId){% else %}false{% endif %};
+        const needsData = !independent && !(overview ? overviewLoaded : detailsLoaded);
+        let loading = document.getElementById('portal-loading');
+        if (needsData) {
+            if (!loading) {
+                loading = document.createElement('div');
+                loading.id = 'portal-loading';
+                loading.setAttribute('role', 'status');
+                document.querySelector('main').prepend(loading);
+            }
+            loading.textContent = 'Đang tải dữ liệu…';
+            // Reuse an in-flight detail request across rapid menu changes.
+            if (!pendingLoad || (!overview && pendingLoad.overview)) {
+                pendingLoad = {overview, promise:loadStateFromServer(overview)};
+            }
+            const current = pendingLoad;
+            const ok = await current.promise;
+            if (pendingLoad === current) pendingLoad = null;
+            if (sequence !== navigationId) return;
+            if (!ok) {
+                loading.textContent = 'Không tải được dữ liệu. ';
+                const retry = document.createElement('button');
+                retry.className = 'font-semibold underline';
+                retry.textContent = 'Tải lại';
+                retry.onclick = () => navigate(viewId);
+                loading.append(retry);
+                return;
+            }
+        }
+        loading?.remove();
+        showPortalView(viewId);
+    }

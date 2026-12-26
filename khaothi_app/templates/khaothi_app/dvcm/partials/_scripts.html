@@ -27,7 +27,11 @@
 
     window.onload = async function() {
         initIcons();
-        await loadStateFromServer();
+        try {
+            await loadStateFromServer();
+        } finally {
+            document.getElementById("portal-loading")?.remove();
+        }
         const savedViewId = sessionStorage.getItem('dvcm_activeViewId');
         navigate(savedViewId || 'view-home');
     };

@@ -4,6 +4,7 @@ import json
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 
+from django.db import transaction
 from django.utils import timezone
 
 from ..models import (
@@ -276,6 +277,34 @@ class GradeBook:
         self.sheet.draft_by = None
         self.sheet.draft_at = None
 
+    def _save_changes(self, changes):
+        # Bulk operations skip pre_save. Every row belongs to this same locked
+        # course and only its score can change, so check the semester once.
+        from .semester_lock import guard
+
+        marks = [DiemThanhPhan(
+            sinh_vien_id=cell["ma_sinh_vien"], lop_hp=self.course,
+            cau_hinh_id=cell["cau_hinh"], diem=cell["diem"],
+        ) for cell in changes]
+        guard(DiemThanhPhan, marks[0], using=self.course._state.db or "default")
+        DiemThanhPhan.objects.bulk_create(
+            marks, update_conflicts=True, update_fields=["diem"],
+            unique_fields=["sinh_vien", "lop_hp", "cau_hinh"],
+        )
+        # Resolve persisted keys even on SQLite builds without RETURNING.
+        keys = {
+            (sid, str(column)): pk
+            for sid, column, pk in DiemThanhPhan.objects.filter(lop_hp=self.course)
+            .values_list("sinh_vien_id", "cau_hinh_id", "pk")
+        }
+        LichSuDiemThanhPhan.objects.bulk_create([
+            LichSuDiemThanhPhan(
+                diem_thanh_phan_id=keys[cell["ma_sinh_vien"], str(cell["cau_hinh"])],
+                diem_cu=cell["diem_cu"], diem_moi=cell["diem"], nguoi_sua=self.actor,
+            ) for cell in changes
+        ])
+
+    @transaction.atomic
     def write(self, cells, *, draft=False, legacy=False):
         if legacy and self.draft:
             raise GradeError(
@@ -290,21 +319,11 @@ class GradeBook:
             self.sheet.draft_at = self.now
             self.save_state(f"Lưu nháp {len(changes)} điểm thành phần")
             return {"updated": len(changes)}
+        if changes:
+            self._save_changes(changes)
         stale = set()
         for cell in changes:
             sid = cell["ma_sinh_vien"]
-            mark, _ = DiemThanhPhan.objects.update_or_create(
-                sinh_vien_id=sid,
-                lop_hp=self.course,
-                cau_hinh_id=cell["cau_hinh"],
-                defaults={"diem": cell["diem"]},
-            )
-            LichSuDiemThanhPhan.objects.create(
-                diem_thanh_phan=mark,
-                diem_cu=cell["diem_cu"],
-                diem_moi=cell["diem"],
-                nguoi_sua=self.actor,
-            )
             if sid in self.totals and sid not in stale:
                 total = self.totals[sid]
                 total.chi_tiet_tinh_diem.setdefault("can_tong_hop_lai", "ThanhPhan")

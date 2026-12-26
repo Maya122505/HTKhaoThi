@@ -65,6 +65,7 @@
             <div>
                 <label class="block text-xs font-bold text-gray-600 mb-1">CHỌN LỚP HỌC PHẦN:</label>
                 <select id="dsl-lich-subject" onchange="updateScheduleOptions()" class="w-full p-2 border border-gray-300 rounded text-sm bg-white outline-none"></select>
+                <button type="button" id="dsl-retry-classes" hidden onclick="populateCaThiDropdown()" class="text-sm text-blue-900 underline">Tải lại danh sách lớp</button>
             </div>
             <div>
                 <label class="block text-xs font-bold text-gray-600 mb-1">PHÒNG THI:</label>
@@ -75,7 +76,7 @@
             </label>
             <p id="dsl-eligibility" class="text-xs text-gray-700" role="status"></p>
             <p class="rounded border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">Sau khi lập lịch, mở mục <strong>Quản lý Cán bộ coi thi</strong> để phân công hai giám thị cho lịch thi.</p>
-            <button onclick="handleLậpLịchThiSubmit()" class="w-full bg-[#9e1c22] text-white font-bold py-2.5 rounded shadow hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
+            <button id="dsl-save-schedule" type="button" onclick="handleLậpLịchThiSubmit()" class="w-full bg-[#9e1c22] text-white font-bold py-2.5 rounded shadow hover:bg-red-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-60">
                 <i data-lucide="plus-circle" class="w-4 h-4"></i> Lập lịch ca thi
             </button>
         </div>

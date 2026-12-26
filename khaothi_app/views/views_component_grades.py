@@ -1,4 +1,5 @@
-from django.db import transaction
+from threading import Lock
+from django.db import connection, transaction
 from django.conf import settings
 from django.utils import timezone
 from rest_framework.response import Response
@@ -19,14 +20,27 @@ from ..services.firestore_repository import FirestoreRepository
 from .views_common import RoleAPIView, apply_native_plan
 
 
+_sheet_writer = Lock()
+
+
 class GradeSheetAPI(RoleAPIView):
     required_roles = ("gv",)
 
-    @transaction.atomic
     def post(self, request):
         data = request.data
         if not isinstance(data, dict):
             return Response({"error": "Cần dữ liệu bảng điểm."}, status=400)
+        # SQLite admits one writer. Queue local contenders before BEGIN IMMEDIATE
+        # instead of tying up many connections retrying the same database lock.
+        # Existing transactions must never wait on a worker waiting for their lock.
+        if (connection.vendor == "sqlite" and data.get("action") in ("save", "seal", "draft")
+                and not connection.in_atomic_block and not settings.FIREBASE_NATIVE_COMPONENT_GRADES):
+            with _sheet_writer:
+                return self._apply_sheet(request, data)
+        return self._apply_sheet(request, data)
+
+    @transaction.atomic
+    def _apply_sheet(self, request, data):
         course = (
             LopHocPhan.objects.select_for_update()
             .filter(pk=data.get("lop_hp"), giang_vien__user=request.user)

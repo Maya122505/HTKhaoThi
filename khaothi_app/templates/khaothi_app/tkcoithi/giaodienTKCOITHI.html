@@ -3,27 +3,33 @@
 {% block content %}
 {% include 'khaothi_app/_shared/_header.html' with actor_info='khaothi_app/tkcoithi/_actor_info.html' %}
 <nav class="bg-[#9e1c22] text-white px-8 flex relative z-50 shadow-md">
-        <button id="nav-btn-home" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-home')">Giám sát Phòng thi</button>
+        <button id="nav-btn-home" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-home')">Giám sát phòng thi</button>
         <button id="nav-btn-diem-danh" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-diem-danh')">Điểm danh thí sinh</button>
         <button id="nav-btn-thay-the" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-thay-the')">Thay giám thị khẩn cấp</button>
-        <button id="nav-btn-su-co" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-su-co')">Báo cáo Sự cố / Biên bản</button>
+        <button id="nav-btn-su-co" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-su-co')">Báo cáo sự cố / Biên bản</button>
         <a class="nav-btn px-4 py-3 text-sm font-semibold hover:bg-red-800" href="{% url 'tkt:dashboard' %}">Về Tổ Khảo thí</a>
     </nav>
 
     <!-- Main Container -->
     <main class="flex-1 max-w-[1500px] mx-auto w-full p-6 relative">
+        <div id="portal-loading" role="status">Đang tải dữ liệu…</div>
         <div id="view-home" class="view-section animate-fade-in flex flex-col h-full">
             <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6">
                 <div>
-                    <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="monitor" class="text-blue-600"></i> Giám sát Trạng thái ca thi trực tuyến</h2>
+                    <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="monitor" class="text-blue-600"></i> Giám sát trạng thái ca thi trực tuyến</h2>
                 </div>
             </div>
 
-            <div class="bg-white border rounded-lg shadow-sm overflow-hidden mb-6">
+            <div class="flex gap-3 items-center mb-4">
+                <input id="room-search" type="search" class="flex-1 border bg-white px-3" placeholder="Tìm theo lịch, lớp, môn, phòng hoặc ngày thi" aria-label="Tìm lịch thi" oninput="renderPhongThi(1)">
+                <button class="border bg-white px-4" onclick="refreshRooms(this)">Tải lại</button>
+            </div>
+            <div class="bg-white border rounded-lg shadow-sm overflow-x-auto mb-4">
                 <table class="w-full text-left text-xs border-collapse">
                     <thead class="bg-gray-100 font-bold text-gray-700 border-b">
                         <tr>
-                            <th class="px-6 py-3.5">Mã lớp học phần</th>
+                            <th class="px-6 py-3.5">Mã lịch / Lớp học phần</th>
+                            <th class="px-6 py-3.5">Ngày, ca / Phòng</th>
                             <th class="px-6 py-3.5">Học phần thi</th>
                             <th class="px-6 py-3.5 text-center">Số bài / sĩ số</th>
                             <th class="px-6 py-3.5 text-center">Trạng thái phòng</th>
@@ -34,6 +40,13 @@
                         <!-- Filled by JS -->
                     </tbody>
                 </table>
+            </div>
+            <div class="flex justify-between items-center gap-3 text-sm">
+                <span id="room-count" role="status"></span>
+                <div class="flex gap-2">
+                    <button id="room-prev" class="border bg-white px-3" onclick="renderPhongThi(roomPage-1)">Trước</button>
+                    <button id="room-next" class="border bg-white px-3" onclick="renderPhongThi(roomPage+1)">Sau</button>
+                </div>
             </div>
         </div>
 
@@ -146,18 +159,10 @@
 {% block scripts %}
 <script>
     // Synced global variables
-    let kyThiData = [];
-    let caThiData = [];
-    let lichThiData = [];
-    let hocPhiData = [];
-    let lopThiDiemData = [];
+        let lichThiData = [];
 
         let phongThiGocData = [];
-        let tuiPhachData = [];
-        let phieuGiaoNhanData = [];
         let canBoCoiThiData = [];
-        let phucKhaoData = [];
-        let auditLogsData = [];
         
         let isStateLoaded = false;
         let activeViewId = "view-home";
@@ -165,7 +170,11 @@
 
         window.onload = async function() {
             initIcons();
-            await loadStateFromServer();
+            try {
+                await loadStateFromServer();
+            } finally {
+                document.getElementById("portal-loading")?.remove();
+            }
             const savedViewId = sessionStorage.getItem('tkcoithi_activeViewId');
             navigate(savedViewId || 'view-home');
         };
@@ -186,31 +195,26 @@
 
         async function loadStateFromServer() {
             try {
-                const data = await portalData('/api/get_state/');
+                const data = await portalData('/api/get_state/?scope=invigilation', {cache:'no-store'});
                 
-                kyThiData = data.kyThiData || [];
-                caThiData = data.caThiData || [];
                 lichThiData = data.lichThiData || [];
-                hocPhiData = data.hocPhiData || [];
-                lopThiDiemData = data.lopThiDiemData || [];
                 phongThiGocData = Array.isArray(data.phongThiGocData) ? data.phongThiGocData : [];
-                tuiPhachData = Array.isArray(data.tuiPhachData) ? data.tuiPhachData : [];
-                phieuGiaoNhanData = Array.isArray(data.phieuGiaoNhanData) ? data.phieuGiaoNhanData : [];
                 canBoCoiThiData = Array.isArray(data.canBoCoiThiData) ? data.canBoCoiThiData : [];
-                phucKhaoData = Array.isArray(data.phucKhaoData) ? data.phucKhaoData : [];
-                auditLogsData = data.auditLogsData || [];
                 isStateLoaded = true;
                 populateAttendanceExams();
                 populateReplacementSelectors();
                 await loadReplacementHistory();
+                return true;
             } catch(e) {
+                isStateLoaded = false;
+                phongThiGocData = [];
+                lichThiData = [];
+                canBoCoiThiData = [];
+                populateAttendanceExams();
+                populateReplacementSelectors();
                 showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+                return false;
             }
-        }
-
-        async function saveStateToServer() {
-            // Dữ liệu nghiệp vụ phải được ghi qua API chuyên biệt.
-            return false;
         }
 
         function populateReplacementSelectors() {
@@ -231,7 +235,7 @@
                 const assigned = (canBoCoiThiData || []).find(person => (person.history || []).some(history => String(history.id) === String(assignmentId)));
                 gvSelect.replaceChildren(new Option(assigned ? `${assigned.name || assigned.id} (${assigned.id})` : 'Chọn cán bộ', assigned ? assigned.id : ''));
             };
-            if (!shiftSelect.options.length) shiftSelect.add(new Option('Chưa có phân công coi thi', ''));
+            if (shiftSelect.options.length === 1) shiftSelect.options[0].text = 'Chưa có phân công coi thi';
         }
 
         async function loadReplacementHistory() {
@@ -259,6 +263,7 @@
             activeViewId = viewId;
             const activeBtnMap = {
                 'view-home': 'nav-btn-home',
+                'view-diem-danh': 'nav-btn-diem-danh',
                 'view-thay-the': 'nav-btn-thay-the',
                 'view-su-co': 'nav-btn-su-co'
             };
@@ -279,11 +284,43 @@
         }
         window.navigate = navigate;
 
-        function renderPhongThi() {
+        let roomPage = 1;
+        async function refreshRooms(button) {
+            button.disabled = true;
+            button.textContent = 'Đang tải…';
+            try {
+                await loadStateFromServer();
+                renderPhongThi();
+            } finally {
+                button.disabled = false;
+                button.textContent = 'Tải lại';
+            }
+        }
+
+        function renderPhongThi(page = roomPage) {
             const tbody = document.getElementById('phong-tbody');
             tbody.innerHTML = '';
 
-            phongThiGocData.forEach(p => {
+            const query = document.getElementById('room-search').value.trim().toLowerCase();
+            const rows = phongThiGocData.filter(p =>
+                [p.id,p.lop_hp_id,p.subjectName,p.phong,p.ngay_thi,p.ca,p.status].join(' ').toLowerCase().includes(query));
+            const size = 20;
+            const pages = Math.max(1, Math.ceil(rows.length / size));
+            roomPage = Math.min(Math.max(page, 1), pages);
+            const start = (roomPage - 1) * size;
+            document.getElementById('room-count').textContent = rows.length
+                ? `Hiển thị ${start+1}–${Math.min(start+size,rows.length)} / ${rows.length} lịch thi` : '';
+            document.getElementById('room-prev').disabled = roomPage === 1;
+            document.getElementById('room-next').disabled = roomPage === pages;
+            if (!rows.length) {
+                const cell = tbody.insertRow().insertCell();
+                cell.colSpan = 6;
+                cell.className = 'p-5 text-center text-gray-500';
+                cell.textContent = isStateLoaded ? 'Chưa có phòng thi cần giám sát.' : 'Không tải được danh sách phòng thi. Vui lòng tải lại trang.';
+                if (query && isStateLoaded) cell.textContent = 'Không tìm thấy lịch thi phù hợp.';
+                return;
+            }
+            tbody.innerHTML = rows.slice(start, start+size).map(p => {
                 const safeStatus = escapeHtml(p.status);
                 const safeId = escapeHtml(p.id);
                 let badge = `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold">${safeStatus}</span>`;
@@ -296,16 +333,17 @@
                     btn = `<span class="text-gray-400 italic text-[10px]">Đã chốt hội đồng</span>`;
                 }
 
-                tbody.innerHTML += `
+                return `
                     <tr class="hover:bg-gray-50 transition-colors">
-                        <td class="px-6 py-4 font-mono font-bold text-gray-800">${safeId}</td>
+                        <td class="px-6 py-4 font-mono font-bold text-gray-800">${safeId}<br>${escapeHtml(p.lop_hp_id)}</td>
+                        <td class="px-6 py-4">${escapeHtml(p.ngay_thi)} · ${escapeHtml(p.ca)}<br>${escapeHtml(p.phong)}</td>
                         <td class="px-6 py-4 font-semibold text-gray-900">${escapeHtml(p.subjectName)}</td>
                         <td class="px-6 py-4 text-center font-bold text-indigo-700">${escapeHtml(p.papers)} / ${escapeHtml(p.registered)}</td>
                         <td class="px-6 py-4 text-center">${badge}</td>
                         <td class="px-6 py-4 text-right">${btn}</td>
                     </tr>
                 `;
-            });
+            }).join('');
         }
 
         async function markRoomFinished(rid) {
@@ -316,8 +354,9 @@
                     const response = await fetch(`/tkcoithi/api/lich-thi/${encodeURIComponent(rid)}/hoan-tat/`, {method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')}});
                     const result = await response.json();
                     if (!response.ok) throw new Error(result.error || 'Không thể chốt ca thi.');
-                    await loadStateFromServer();
-                    showGlobalToast('Xác nhận thành công', `Đã xác nhận phòng thi ${rid} hoàn tất ca thi.`);
+                    const refreshed = await loadStateFromServer();
+                    if (refreshed) showGlobalToast('Xác nhận thành công', `Đã xác nhận phòng thi ${rid} hoàn tất ca thi.`);
+                    else showGlobalToast('Đã chốt ca', 'Vui lòng tải lại danh sách để xem trạng thái mới.', 'warning');
                     renderPhongThi();
                 } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
             }

@@ -1,0 +1,16 @@
+<script>
+    // Start one request while the browser parses the remaining portal markup.
+    // Keep it on this page only. A later refresh always goes back to the server.
+    const takeOverview = (() => {
+        const initialView = sessionStorage.getItem('{{ portal }}_activeViewId');
+        let first = !initialView || initialView === 'view-home'
+            ? portalData('/api/get_state/?scope=overview', {cache:'no-store'})
+            : null;
+        first?.catch(() => {}); // The view reports failures when it consumes the promise.
+        return () => {
+            const request = first;
+            first = null;
+            return request ?? portalData('/api/get_state/?scope=overview', {cache:'no-store'});
+        };
+    })();
+</script>

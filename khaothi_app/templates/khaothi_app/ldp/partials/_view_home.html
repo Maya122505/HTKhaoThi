@@ -2,7 +2,7 @@
 <div id="view-home" class="view-section animate-fade-in flex flex-col h-full">
     <div class="flex justify-between items-end border-b border-gray-200 pb-4 mb-6">
         <div>
-            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="layout-dashboard" class="text-blue-600"></i> Bảng giám sát của Trưởng phòng</h2>
+            <h2 class="text-2xl font-bold text-blue-900 flex items-center gap-2"><i data-lucide="layout-dashboard" class="text-blue-600"></i> Tổng quan · Lãnh đạo phòng</h2>
         </div>
     </div>
 
@@ -10,22 +10,22 @@
     {% include 'khaothi_app/_shared/_closeout.html' with close_role='ldp' %}
     <div class="grid grid-cols-4 gap-6 mb-8 text-xs font-sans">
         <div class="bg-white rounded-lg p-5 border border-l-4 border-l-purple-600 shadow-sm flex flex-col">
-            <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Bảng điểm cần phê duyệt</div>
+            <div class="flex justify-between items-start mb-4"><div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Bảng điểm cần phê duyệt</div><i data-lucide="clipboard-check" class="w-5 h-5 text-slate-500"></i></div>
             <div class="text-3xl font-black text-gray-800 mt-2" id="count-diem-cho">—</div>
             <span class="text-xs text-purple-600 font-semibold mt-2">Bảng điểm đối soát lần 2 đã hoàn tất</span>
         </div>
         <div class="bg-white rounded-lg p-5 border border-l-4 border-l-indigo-600 shadow-sm flex flex-col">
-            <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Hồ sơ phúc khảo chờ duyệt</div>
+            <div class="flex justify-between items-start mb-4"><div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Hồ sơ phúc khảo chờ duyệt</div><i data-lucide="file-search" class="w-5 h-5 text-slate-500"></i></div>
             <div class="text-3xl font-black text-gray-800 mt-2" id="count-pk-cho">—</div>
             <span class="text-xs text-indigo-600 font-semibold mt-2">Cần duyệt điểm số phúc khảo cuối</span>
         </div>
         <div class="bg-white rounded-lg p-5 border border-l-4 border-l-pink-600 shadow-sm flex flex-col">
-            <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Quyết toán giờ trực thi</div>
+            <div class="flex justify-between items-start mb-4"><div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Quyết toán giờ trực thi</div><i data-lucide="clock" class="w-5 h-5 text-slate-500"></i></div>
             <div class="text-3xl font-black text-gray-800 mt-2" id="count-thu-lao-cho">—</div>
             <span class="text-xs text-pink-600 font-semibold mt-2">Thống kê ca coi thi chờ phê duyệt chi trả</span>
         </div>
         <div class="bg-white rounded-lg p-5 border border-l-4 border-l-green-600 shadow-sm flex flex-col">
-            <div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Túi phách đã an toàn</div>
+            <div class="flex justify-between items-start mb-4"><div class="text-gray-500 text-xs font-bold uppercase tracking-wide">Túi phách đã an toàn</div><i data-lucide="lock" class="w-5 h-5 text-slate-500"></i></div>
             <div class="text-3xl font-black text-gray-800 mt-2" id="count-tui-khoa">—</div>
             <span class="text-xs text-green-600 font-semibold mt-2">Đã được thư ký niêm phong bảo mật</span>
         </div>

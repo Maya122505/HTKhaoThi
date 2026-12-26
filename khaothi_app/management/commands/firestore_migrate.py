@@ -47,6 +47,8 @@ def document_id(value):
 
 def document_for(model, row):
     data = {'_source_pk': str(row.pk), '_model': model._meta.label}
+    if model._meta.model_name in {'auditlog', 'accessevent', 'catalogchange'}:
+        data['_sequence'] = int(row.pk)
     for field in model._meta.concrete_fields:
         if field.primary_key:
             continue

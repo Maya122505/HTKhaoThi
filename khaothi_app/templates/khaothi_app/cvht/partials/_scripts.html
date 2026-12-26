@@ -24,7 +24,11 @@
 
     window.onload = async function() {
         initIcons();
-        await loadStateFromServer();
+        try {
+            await loadStateFromServer();
+        } finally {
+            document.getElementById("portal-loading")?.remove();
+        }
         const savedViewId = sessionStorage.getItem('cvht_activeViewId');
         navigate(savedViewId || 'view-home');
     };
@@ -276,31 +280,76 @@ function navigate(viewId) {
     window.updateAssessmentSummary = updateAssessmentSummary;
     window.saveAssessmentConfig = saveAssessmentConfig;
 
-    async function loadStudentPolicies() {
+    const policyPage = {history:[''], next:null, query:'', busy:false, original:new Map()};
+    function changedPolicies() {
+        const changes = [];
+        for (const input of document.querySelectorAll('[data-policy-year]')) {
+            const sid = input.dataset.policyYear;
+            const original = policyPage.original.get(sid);
+            const rule = input.closest('tr').querySelector('[data-policy-rule]').value.trim();
+            if (original && (String(original.khoa_tuyen_sinh ?? '') !== input.value || original.ma_quy_che_dao_tao !== rule)) {
+                changes.push({ma_sinh_vien:sid, khoa_tuyen_sinh:input.value, ma_quy_che_dao_tao:rule, original});
+            }
+        }
+        return changes;
+    }
+
+    function policyBusy(busy) {
+        policyPage.busy = busy;
+        document.querySelectorAll('#config-area-quy-che input, #config-area-quy-che button').forEach(el=>el.disabled=busy);
+        document.getElementById('policy-prev').disabled = busy || policyPage.history.length < 2;
+        document.getElementById('policy-next').disabled = busy || !policyPage.next;
+        document.getElementById('policy-save').disabled = busy || !policyPage.original.size;
+    }
+
+    async function loadStudentPolicies(direction=0) {
+        if (policyPage.busy || (direction===1 && !policyPage.next) || (direction===-1 && policyPage.history.length===1)) return;
         const body = document.getElementById('student-policy-rows');
-        if (!body) return;
-        const query = document.getElementById('policy-search')?.value.trim() || '';
+        const input = document.getElementById('policy-search');
+        const status = document.getElementById('policy-status');
+        if (changedPolicies().length && !await askAction('Bỏ thay đổi chưa lưu và tải lại danh sách?')) return;
+        const history = direction===1 ? [...policyPage.history, policyPage.next] :
+            direction===-1 ? policyPage.history.slice(0,-1) : direction===2 ? policyPage.history : [''];
+        const query = direction ? policyPage.query : input.value.trim();
+        policyBusy(true);
+        status.textContent = 'Đang tải…';
         try {
-            const response = await fetch(`/cvht/api/sinh-vien/quy-che/?q=${encodeURIComponent(query)}`);
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || 'Không tải được danh sách sinh viên.');
+            const params = new URLSearchParams({q:query, page_size:25, after:history.at(-1)});
+            const page = await portalData('/cvht/api/sinh-vien/quy-che/?'+params, {cache:'no-store'});
+            const data = page.items;
+            policyPage.original = new Map(data.map(row=>[row.ma_sinh_vien, {
+                khoa_tuyen_sinh:row.khoa_tuyen_sinh, ma_quy_che_dao_tao:row.ma_quy_che_dao_tao
+            }]));
+            Object.assign(policyPage, {history, query, next:page.next});
+            input.value = query;
+            status.textContent = 'Trang '+history.length+' · '+data.length+' sinh viên';
             body.innerHTML = data.length ? data.map(item => `<tr class="border-b"><td class="p-2 font-mono">${escapeHtml(item.ma_sinh_vien)}</td><td class="p-2">${escapeHtml(item.ho_ten)}</td><td class="p-2"><input type="number" min="1900" max="2200" data-policy-year="${escapeHtml(item.ma_sinh_vien)}" value="${escapeHtml(item.khoa_tuyen_sinh ?? '')}" class="border rounded p-1 w-24"></td><td class="p-2"><input maxlength="100" data-policy-rule="${escapeHtml(item.ma_sinh_vien)}" value="${escapeHtml(item.ma_quy_che_dao_tao)}" placeholder="Nhập theo hồ sơ đã xác nhận" class="border rounded p-1 w-full"></td></tr>`).join('') : '<tr><td colspan="4" class="p-5 text-center text-gray-400">Không có dữ liệu phù hợp.</td></tr>';
-        } catch (error) { body.innerHTML = `<tr><td colspan="4" class="p-5 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`; }
+        } catch (error) {
+            status.textContent = 'Tải danh sách thất bại.';
+            showGlobalToast('Không thể tải danh sách', error.message, 'error');
+        } finally { policyBusy(false); }
     }
 
     async function saveStudentPolicies() {
-        const rows = [...document.querySelectorAll('[data-policy-year]')].map(input => ({
-            ma_sinh_vien: input.dataset.policyYear, khoa_tuyen_sinh: input.value,
-            ma_quy_che_dao_tao: document.querySelector(`[data-policy-rule="${CSS.escape(input.dataset.policyYear)}"]`)?.value || ''
-        }));
-        if (!rows.length) return showGlobalToast('Thiếu dữ liệu', 'Tìm và tải danh sách sinh viên trước.', 'warning');
+        if (policyPage.busy) return;
+        for (const input of document.querySelectorAll('[data-policy-year]')) {
+            if (!input.reportValidity()) return;
+        }
+        const rows = changedPolicies();
+        if (!rows.length) return showGlobalToast('Chưa có thay đổi', 'Không có hồ sơ cần lưu.', 'info');
+        policyBusy(true);
         try {
-            const response = await fetch('/cvht/api/sinh-vien/quy-che/', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')}, body: JSON.stringify({sinh_vien: rows})});
-            const result = await response.json();
-            if (!response.ok) throw new Error(result.error || 'Không thể lưu dữ liệu.');
-            showGlobalToast('Đã lưu', `Đã cập nhật thông tin cho ${result.updated} sinh viên.`);
-            await loadStudentPolicies();
-        } catch (error) { showGlobalToast('Lỗi', error.message, 'error'); }
+            const result = await portalData('/cvht/api/sinh-vien/quy-che/', {
+                method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':getCookie('csrftoken')},
+                body:JSON.stringify({sinh_vien:rows})
+            });
+            showGlobalToast('Đã lưu', 'Đã cập nhật '+result.updated+' sinh viên.');
+            policyPage.original.clear();
+        } catch (error) {
+            showGlobalToast('Không thể lưu', error.message, 'error');
+            return;
+        } finally { policyBusy(false); }
+        await loadStudentPolicies(2);
     }
     window.loadStudentPolicies = loadStudentPolicies;
     window.saveStudentPolicies = saveStudentPolicies;
@@ -816,6 +865,7 @@ function navigate(viewId) {
         catalogEl('mis').hidden = false;
         catalogEl('pending').textContent = c.conflicts + ' xung đột chờ xử lý';
         catalogEl('search').value = query;
+        catalogEl('exact').checked = false;
         catalogEl('settings').disabled = false;
         catalogEl('export').disabled = c.mode === 'MIS' || c.total === c.linked;
         catalogEl('template').href = excelUrl(c.catalog);
@@ -826,13 +876,16 @@ function navigate(viewId) {
         loadCatalogPage(1);
     }
 
-    async function loadCatalogPage(page, query = catalogEl('search').value.trim()) {
+    async function loadCatalogPage(page, query = catalogEl('search').value.trim(), cursors = new Map(), exact = catalogEl('exact').checked) {
         const c = selectedCatalog();
         if (!c) return;
         const seq = ++catalogRequest;
         clearCatalogRows();
         try {
-            const result = await portalData(catalogUrl(c.catalog) + '?' + new URLSearchParams({page,q:query}));
+            const params = new URLSearchParams({page,q:query});
+            if (exact && query) params.set('exact','1');
+            if (cursors.has(page)) params.set('after', cursors.get(page));
+            const result = await portalData(catalogUrl(c.catalog) + '?' + params);
             if (seq !== catalogRequest) return;
             for (const text of [...c.fields.map(f=>catalogLabels[f.name]),'Nguồn','ID MIS','Đồng bộ lần cuối','Thao tác']) {
                 const th = document.createElement('th');
@@ -861,8 +914,9 @@ function navigate(viewId) {
                 ? result.total + ' bản ghi · Trang ' + result.page + '/' + result.pages : 'Không có bản ghi phù hợp.';
             catalogEl('prev').disabled = result.page <= 1;
             catalogEl('next').disabled = result.page >= result.pages;
-            catalogEl('prev').onclick = ()=>loadCatalogPage(result.page-1,query);
-            catalogEl('next').onclick = ()=>loadCatalogPage(result.page+1,query);
+            if (result.next_after) cursors.set(result.page+1, result.next_after);
+            catalogEl('prev').onclick = ()=>loadCatalogPage(result.page-1,query,cursors,exact);
+            catalogEl('next').onclick = ()=>loadCatalogPage(result.page+1,query,cursors,exact);
             catalogEl('log').textContent = result.logs.length ? '' : 'Chưa ghi nhận thay đổi.';
             for (const log of result.logs) {
                 const li = document.createElement('li');

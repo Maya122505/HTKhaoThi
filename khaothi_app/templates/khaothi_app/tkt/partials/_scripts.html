@@ -4,12 +4,15 @@
     // ==========================================================
     let activeViewId = "view-home";
 
-    window.onload = async function() {
-        initIcons();
+    document.addEventListener('DOMContentLoaded', async () => {
         const savedViewId = sessionStorage.getItem('tkt_activeViewId');
         const start = '{{ initial_view|escapejs }}' || savedViewId;
-        await navigate(document.getElementById(start)?.classList.contains('view-section') ? start : 'view-home');
-    };
+        try {
+            await navigate(document.getElementById(start)?.classList.contains('view-section') ? start : 'view-home');
+        } finally {
+            document.getElementById("portal-loading")?.remove();
+        }
+    }, {once:true});
 
     function initIcons() {
         window.lucide?.createIcons();
@@ -282,12 +285,15 @@
     }
     window.handleCreateCaThi = handleCreateCaThi;
 
+    let scheduleRequest = 0, courseRequest = 0;
     async function fetchAndRenderLichThi() {
+        const requestId = ++scheduleRequest;
+        ++courseRequest;
         const [state, lichThi] = await Promise.all([
-            fetchData('/api/get_state/'),
+            fetchData('/api/get_state/?scope=planning'),
             fetchData('/tkt/api/lich-thi/')
         ]);
-        if (!state || !lichThi) return;
+        if (requestId !== scheduleRequest || !state || !lichThi) return;
         const rosterSelect = document.getElementById('dsl-roster-exam');
         if (rosterSelect) {
             const selectedRoster = rosterSelect.value;
@@ -362,17 +368,15 @@
     }
     window.loadDanhSachDuThi = loadDanhSachDuThi;
 
-    function populateCaThiDropdown() {
+    async function populateCaThiDropdown() {
+        const token = ++courseRequest;
+        document.getElementById('dsl-retry-classes').hidden = true;
         const kyId = document.getElementById('dsl-lich-kythi')?.value;
         const exam=window.tktExams?.find(k=>k.ma_ky_thi===kyId);
         const hp=document.getElementById('dsl-lich-subject');
-        hp.replaceChildren(new Option('Chọn lớp học phần',''));
-        for(const row of window.tktClasses||[]){
-            if(!exam||exam.semester_code!==row.semester_code||exam.nam_hoc!==row.nam_hoc)continue;
-            const option=new Option(row.ma_lop_hp+' · '+row.hoc_phan__ten_hoc_phan+' · '+(row.eligibility_block?'Chưa chốt dự thi':row.eligible_count+' đủ điều kiện'),row.ma_lop_hp);
-            option.dataset.course=row.hoc_phan_id;
-            hp.add(option);
-        }
+        window.tktClasses = [];
+        hp.disabled = true;
+        hp.replaceChildren(new Option(exam ? 'Đang tải lớp học phần…' : 'Chọn kỳ thi trước',''));
         document.getElementById('dsl-replacement').checked = false;
         updateScheduleOptions();
         const caSelect = document.getElementById('dsl-lich-cathi');
@@ -381,6 +385,25 @@
         (window.tktCaThiData || []).filter(ca => ca.ky_thi === kyId).forEach(ca => {
             caSelect.add(new Option(`${ca.ten_ca} - ${ca.ngay_thi || ''}`, ca.ma_ca_thi));
         });
+        if (!exam) return;
+        try {
+            const data = await portalData('/api/get_state/?scope=planning&exam='+encodeURIComponent(kyId), {cache:'no-store'});
+            if (token !== courseRequest) return;
+            window.tktClasses = data.classes;
+            const options = data.classes.map(row => {
+                const label = row.eligibility_block ? 'Chưa chốt dự thi' : row.eligible_count+' đủ điều kiện';
+                const option = new Option(row.ma_lop_hp+' · '+row.hoc_phan__ten_hoc_phan+' · '+label, row.ma_lop_hp);
+                option.dataset.course = row.hoc_phan_id;
+                return option;
+            });
+            hp.replaceChildren(new Option(options.length ? 'Chọn lớp học phần' : 'Chưa có lớp trong học kỳ này',''), ...options);
+            hp.disabled = !options.length;
+        } catch (error) {
+            if (token !== courseRequest) return;
+            hp.replaceChildren(new Option('Không tải được danh sách lớp',''));
+            document.getElementById('dsl-retry-classes').hidden = false;
+            showGlobalToast('Không tải được lớp học phần', error.message, 'error');
+        }
     }
     window.populateCaThiDropdown = populateCaThiDropdown;
 
@@ -405,7 +428,21 @@
             : 'Chưa có sinh viên đủ điều kiện. Kiểm tra đăng ký học phần tại CVHT.');
     }
 
+    function beginPlanningSave(button) {
+        const original = Array.from(button.childNodes);
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        button.textContent = 'Đang lưu…';
+        return () => {
+            button.replaceChildren(...original);
+            button.removeAttribute('aria-busy');
+            button.disabled = false;
+        };
+    }
+
     async function handleLậpLịchThiSubmit() {
+        const button = document.getElementById('dsl-save-schedule');
+        if (button.disabled) return;
         const payload = {
             ca_thi: document.getElementById('dsl-lich-cathi')?.value,
             lop_hp: document.getElementById('dsl-lich-subject').value,
@@ -417,6 +454,7 @@
             showGlobalToast('Thiếu thông tin', 'Vui lòng chọn đủ ca thi, học phần và phòng thi.', 'warning');
             return;
         }
+        const finish = beginPlanningSave(button);
         try {
             const response = await fetch('/tkt/api/lich-thi/', {
                 method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')},
@@ -428,6 +466,8 @@
             await fetchAndRenderLichThi();
         } catch (error) {
             showGlobalToast('Lỗi', error.message, 'error');
+        } finally {
+            finish();
         }
     }
     window.handleLậpLịchThiSubmit = handleLậpLịchThiSubmit;
@@ -483,7 +523,7 @@
     }
 
     async function fetchAndRenderGioCoi() {
-        const data = await fetchData('/tkt/api/can-bo-coi-thi/');
+        const data = await fetchData('/tkt/api/can-bo-coi-thi/?scope=panel');
         if (data) {
             renderGioCoiView(data);
         }
@@ -974,7 +1014,7 @@
     let selectedPhucKhaoDon = null;
 
     async function getDvcmsForHandover() {
-        const response = await fetch('/api/get_state/');
+        const response = await fetch('/api/get_state/?scope=recipients');
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Không thể tải danh sách người nhận.');
         return (data.actorUsers || []).filter(user => user.role === 'dvcm' && user.is_active !== false);
@@ -1247,13 +1287,20 @@
     }
     window.confirmRutBaiThi = confirmRutBaiThi;
 
-    let globalGioCoiRawData = [], shifts=[], summaries=[];
+    let shifts=[], summaries=[];
     function pageRows(prefix,delta=0){
         const body=document.getElementById(prefix==='gc'?'gc-table-tbody':'cbct-phan-cong-tbody');
-        const pages=Math.max(1,Math.ceil(body.rows.length/10));
+        const records=prefix==='gc'?summaries:shifts;
+        const pages=Math.max(1,Math.ceil(records.length/10));
         const page=delta?Math.max(1,Math.min(pages,Number(body.dataset.page||1)+delta)):1;
         body.dataset.page=page;
-        Array.from(body.rows).forEach((row,i)=>row.hidden=Math.floor(i/10)!==page-1);
+        const start=(page-1)*10;
+        const visible=records.slice(start,start+10);
+        if(prefix==='gc'){
+            body.innerHTML=visible.map((g,i)=>shiftRow([g.ma_gv,g.ho_ten,g.khoa,g.ca_thi_count,g.tong_gio.toFixed(2)]).replace('</tr>','<td><button class="text-blue-800 underline" onclick="showGioCoiDetailsModal('+(start+i)+')">Chi tiết</button></td></tr>')).join('')||'<tr><td colspan="6" class="p-4">Không có phân công phù hợp.</td></tr>';
+        }else{
+            body.innerHTML=visible.map(r=>shiftRow([r.ngay,r.ca,r.phong,r.mon,r.ho_ten+' ('+r.ma_gv+')',r.vai_tro,r.confirmed?'Đã xác nhận':'Chờ xác nhận',r.start+' – '+r.end])).join('')||'<tr><td colspan="8" class="p-4">Chưa có phân công.</td></tr>';
+        }
         document.getElementById(prefix+'-pagination-info').textContent='Trang '+page+' / '+pages;
         document.getElementById(prefix+'-btn-prev').disabled=page===1;
         document.getElementById(prefix+'-btn-next').disabled=page===pages;
@@ -1263,13 +1310,11 @@
 
 
     function renderGioCoiView(data) {
-        const phanCongData = Array.isArray(data) ? data : (data.assignments || []);
-        globalGioCoiRawData = phanCongData;
         const examSelect = document.getElementById('cbct-exam');
         const gv1Select = document.getElementById('cbct-gv-1');
         const gv2Select = document.getElementById('cbct-gv-2');
         if (examSelect && !Array.isArray(data)) {
-            examSelect.replaceChildren(new Option('Chọn lịch thi', ''));
+            examSelect.replaceChildren(new Option(data.exams?.length ? 'Chọn lịch thi' : 'Không có lịch chờ phân công', ''));
             (data.exams || []).forEach(item => examSelect.add(new Option(`${item.ma_lich_thi} - ${item.ten_hoc_phan || ''} - ${item.ngay_thi}`, item.ma_lich_thi)));
         }
         if (gv1Select && !Array.isArray(data)) {
@@ -1287,7 +1332,6 @@
         const exams = new Map(shifts.map(r=>[r.ma_ky_thi, [r.ky_thi,r.nam_hoc,r.ma_ky_thi].join(' · ')]));
         document.getElementById('gc-filter-kythi').replaceChildren(new Option('Tất cả',''),
             ...Array.from(exams, ([code,label])=>new Option(label,code)));
-        document.getElementById('cbct-phan-cong-tbody').innerHTML=shifts.map(r=>shiftRow([r.ngay,r.ca,r.phong,r.mon,r.ho_ten+' ('+r.ma_gv+')',r.vai_tro,r.confirmed?'Đã xác nhận':'Chờ xác nhận',r.start+' – '+r.end])).join('')||'<tr><td colspan="8" class="p-4">Chưa có phân công.</td></tr>';
         pageRows('cbct');
         filterGioCoiData();
     }
@@ -1296,11 +1340,18 @@
 
     async function submitPhanCongCoiThi(event) {
         event.preventDefault();
+        const button = document.querySelector('#form-phan-cong-coi-thi button[type="submit"]');
+        if (button.disabled) return;
         const payload = {
             lich_thi: document.getElementById('cbct-exam').value,
             can_bo_1: document.getElementById('cbct-gv-1').value,
             can_bo_2: document.getElementById('cbct-gv-2').value,
         };
+        if (payload.can_bo_1 === payload.can_bo_2) {
+            showGlobalToast('Trùng cán bộ', 'Cần chọn hai giảng viên khác nhau.', 'warning');
+            return;
+        }
+        const finish = beginPlanningSave(button);
         try {
             const response = await fetch('/tkt/api/can-bo-coi-thi/', {
                 method: 'POST',
@@ -1315,6 +1366,8 @@
 
         } catch (error) {
             showGlobalToast('Lỗi', error.message, 'error');
+        } finally {
+            finish();
         }
     }
     window.submitPhanCongCoiThi = submitPhanCongCoiThi;
@@ -1343,7 +1396,6 @@
         document.getElementById('gc-stat-total-gv').textContent=groups.size+' người';
         document.getElementById('gc-stat-total-ca').textContent=summaries.reduce((n,g)=>n+g.ca_thi_count,0)+' lượt';
         document.getElementById('gc-stat-total-gio').textContent=summaries.reduce((n,g)=>n+g.tong_gio,0).toFixed(2)+' giờ';
-        document.getElementById('gc-table-tbody').innerHTML=summaries.map((g,i)=>shiftRow([g.ma_gv,g.ho_ten,g.khoa,g.ca_thi_count,g.tong_gio.toFixed(2)]).replace('</tr>','<td><button class="text-blue-800 underline" onclick="showGioCoiDetailsModal('+i+')">Chi tiết</button></td></tr>')).join('')||'<tr><td colspan="6" class="p-4">Không có phân công phù hợp.</td></tr>';
         pageRows('gc');
     }
     function showGioCoiDetailsModal(index){
@@ -1523,7 +1575,7 @@
         updateScoreActions();
         scoreEl('score-stage').textContent = 'Đang tải danh sách túi…';
         try {
-            const state = await portalData('/api/get_state/', {cache:'no-store'});
+            const state = await portalData('/api/get_state/?scope=scores', {cache:'no-store'});
             if (request !== scoreRequest) return;
             for (const item of state.tuiPhachData) {
                 if (!['ChoKhopDiem','DaDoiChieu','KhoaDaPheDuyet','DaDuyetBangDiem'].includes(item.scoreStage)) continue;

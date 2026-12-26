@@ -1,3 +1,4 @@
+import json
 from secrets import compare_digest
 
 from django.conf import settings
@@ -195,7 +196,7 @@ class CatalogConflictsAPI(RoleAPIView):
             spec = CATALOGS[catalog]
             conflicts = FirestoreRepository(CatalogConflict).list(filters={'catalog': catalog, 'status': state})
             page = Paginator(sorted(conflicts, key=lambda row: row['_source_pk'], reverse=True), 10).get_page(request.query_params.get('page', 1))
-            users = {row['_source_pk']: row for row in FirestoreRepository(User).list()}
+            users = FirestoreRepository(User).get_many(row.get('handled_by_id') for row in page)
             repository = FirestoreRepository(spec.model)
             departments = {row['_source_pk']: row for row in FirestoreRepository(BoMon).list()} if issubclass(spec.model, FacultyAssignmentMixin) else {}
             rows = []
@@ -330,20 +331,28 @@ class SourceAPI(RoleAPIView):
             for row in conflict_rows:
                 conflict_counts[row.get('catalog')] = conflict_counts.get(row.get('catalog'), 0) + 1
             data = []
+            shared = {}
             for name, spec in CATALOGS.items():
-                rows = FirestoreRepository(spec.model).list()
+                repository = FirestoreRepository(spec.model)
+                if spec.model in (LopHocPhan, PhongThi, LopHocPhanSinhVien, GiangVien):
+                    rows = shared[spec.model] = repository.list()
+                    stats = {
+                        'total': len(rows), 'linked': sum(bool(row.get('external_id')) for row in rows),
+                        'last_sync': max((row.get('last_synced_at') for row in rows if row.get('last_synced_at')), default=None),
+                    }
+                else:
+                    stats = repository.catalog_stats()
                 config = source_rows.get(name, {})
                 data.append({
                     'catalog': name, 'label': spec.label, 'mode': config.get('mode', 'LOCAL'),
                     'fields': list(schema(spec)), 'conflicts': conflict_counts.get(name, 0),
-                    'total': len(rows), 'linked': sum(bool(row.get('external_id')) for row in rows),
-                    'last_sync': max((row.get('last_synced_at') for row in rows if row.get('last_synced_at')), default=None),
+                    **stats,
                 })
-            classes = FirestoreRepository(LopHocPhan).list()
-            rooms = FirestoreRepository(PhongThi).list()
-            enrollments = FirestoreRepository(LopHocPhanSinhVien).list()
+            classes = shared[LopHocPhan]
+            rooms = shared[PhongThi]
+            enrollments = shared[LopHocPhanSinhVien]
             enrolled_classes = {row.get('lop_hp_id') for row in enrollments}
-            lecturers = {row.get('_source_pk') for row in FirestoreRepository(GiangVien).list()}
+            lecturers = {row.get('_source_pk') for row in shared[GiangVien]}
             return Response({
                 'configured': integration_ready(), 'catalogs': data,
                 'issues': {
@@ -456,48 +465,80 @@ class CatalogAPI(RoleAPIView):
         spec = CATALOGS.get(catalog)
         if not spec:
             return Response({"error": "Không có danh mục này."}, status=404)
+        query = request.query_params.get('q', '').strip()
+        exact = request.query_params.get('exact') == '1'
         if getattr(settings, 'FIREBASE_READS', False):
-            rows = FirestoreRepository(spec.model).list()
-            query = request.query_params.get('q', '').strip().lower()
-            departments = {r['_source_pk']: r for r in FirestoreRepository(BoMon).list()} if issubclass(spec.model, FacultyAssignmentMixin) else {}
+            repository = FirestoreRepository(spec.model)
+            keys = tuple('_source_pk' if key == spec.model._meta.pk.name
+                         else spec.model._meta.get_field(key).attname for key in spec.keys)
+            page = None
+            next_after = None
+            if not query:
+                after = request.query_params.get('after')
+                if after and len(keys) > 1:
+                    try:
+                        after = json.loads(after)
+                        if (not isinstance(after, list) or len(after) != len(keys)
+                                or not all(isinstance(v, str) and v for v in after)):
+                            raise ValueError
+                    except (ValueError, RecursionError):
+                        return Response({'error': 'Mốc phân trang không hợp lệ.'}, status=400)
+                page, rows = repository.catalog_page(request.query_params.get('page', 1), after, keys=keys)
+                if rows and page.has_next():
+                    next_after = (rows[-1][keys[0]] if len(keys) == 1 else
+                                  json.dumps([rows[-1][k] for k in keys], ensure_ascii=False))
+            elif exact:
+                rows = repository.exact_catalog_matches(keys, query)
+            else:
+                query = query.lower()
+                rows = repository.list()
             source_labels = dict(spec.model._meta.get_field('data_source').choices)
             def row_data(row):
                 data = {}
                 for name in spec.keys + spec.fields:
                     field = spec.model._meta.get_field(name)
                     data[name] = row.get(field.attname)
-                if 'khoa' in data and row.get('bo_mon_id') in departments:
-                    data['khoa'] = departments[row['bo_mon_id']]['khoa_id']
                 return data
             records = []
             for row in rows:
                 data = row_data(row)
-                haystack = ' '.join(str(value or '') for value in [row.get('external_id'), *(data[key] for key in spec.keys)]).lower()
-                if query and query not in haystack:
-                    continue
+                if query and not exact:
+                    values = [row.get('external_id'), *(data[key] for key in spec.keys)]
+                    if not any(query in str(v or '').lower() for v in values):
+                        continue
                 records.append({
                     'data': data, 'source': source_labels.get(row.get('data_source'), row.get('data_source')), 'external_id': row.get('external_id'),
                     'last_sync': row.get('last_synced_at'),
                 })
-            records.sort(key=lambda item: tuple(str(item['data'].get(key) or '') for key in spec.keys))
-            page = Paginator(records, 10).get_page(request.query_params.get('page', 1))
-            users = {r['_source_pk']: r for r in FirestoreRepository(User).list()}
+            if page is None:
+                records.sort(key=lambda item: tuple(str(item['data'].get(key) or '') for key in spec.keys))
+                page = Paginator(records, 10).get_page(request.query_params.get('page', 1))
+                records = list(page)
+            if issubclass(spec.model, FacultyAssignmentMixin):
+                departments = FirestoreRepository(BoMon).get_many(item['data'].get('bo_mon') for item in records)
+                for item in records:
+                    data = item['data']
+                    if data.get('bo_mon') in departments:
+                        data['khoa'] = departments[data['bo_mon']]['khoa_id']
+            changes = FirestoreRepository(CatalogChange).recent(10, filters={'catalog': catalog})
+            users = FirestoreRepository(User).get_many(row.get('actor_id') for row in changes)
             log_rows = []
-            for row in sorted(FirestoreRepository(CatalogChange).list(filters={'catalog': catalog}), key=lambda r: r['_source_pk'], reverse=True)[:10]:
+            for row in changes:
                 log_rows.append({**{key: row.get(key) for key in ('operation', 'source', 'record_key', 'detail', 'created_at')}, 'actor__username': users.get(row.get('actor_id'), {}).get('username')})
             return Response({
-                'rows': list(page), 'page': page.number,
+                'rows': records, 'page': page.number,
+                'next_after': next_after,
                 'pages': page.paginator.num_pages, 'total': page.paginator.count,
                 'logs': log_rows,
             }, headers={'Cache-Control': 'private, no-store'})
         records = spec.model.objects.order_by(*spec.keys)
-        query = request.query_params.get("q", "").strip()
         if query:
-            condition = Q(external_id__icontains=query)
+            lookup = '__exact' if exact else '__icontains'
+            condition = Q(**{'external_id' + lookup: query})
             for key in spec.keys:
                 field = spec.model._meta.get_field(key)
                 path = key + "__pk" if field.is_relation else key
-                condition |= Q(**{path + "__icontains": query})
+                condition |= Q(**{path + lookup: query})
             records = records.filter(condition)
         page = Paginator(records, 10).get_page(request.query_params.get("page", 1))
         logs = CatalogChange.objects.filter(catalog=catalog).values(

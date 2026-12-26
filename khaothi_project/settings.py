@@ -10,18 +10,21 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+from importlib.util import find_spec
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 import os
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+ON_VERCEL = bool(os.environ.get('VERCEL'))
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-APP_ENV = os.environ.get('KHAOTHI_ENV', 'development').lower()
+APP_ENV = os.environ.get('KHAOTHI_ENV', 'production' if ON_VERCEL else 'development').lower()
 SECRET_KEY = os.environ.get('KHAOTHI_SECRET_KEY', 'development-only-secret-change-before-production')
 if APP_ENV == 'production' and SECRET_KEY == 'development-only-secret-change-before-production':
     raise RuntimeError('KHAOTHI_SECRET_KEY must be set in production')
@@ -29,12 +32,28 @@ if APP_ENV == 'production' and SECRET_KEY == 'development-only-secret-change-bef
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('KHAOTHI_DEBUG', '1' if APP_ENV == 'development' else '0').lower() in {'1', 'true', 'yes'}
 
-ALLOWED_HOSTS = [host.strip() for host in os.environ.get('KHAOTHI_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if host.strip()]
+_default_hosts = '.vercel.app' if ON_VERCEL else 'localhost,127.0.0.1'
+ALLOWED_HOSTS = [host.strip() for host in os.environ.get('KHAOTHI_ALLOWED_HOSTS', _default_hosts).split(',') if host.strip()]
+_vercel_url = os.environ.get('VERCEL_URL', '').strip()
+if _vercel_url and _vercel_url not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_vercel_url)
+
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get('KHAOTHI_CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
+if ON_VERCEL:
+    for origin in ['https://*.vercel.app', *([f'https://{_vercel_url}'] if _vercel_url else [])]:
+        if origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(origin)
 
 
 if APP_ENV == 'production':
     if DEBUG or not ALLOWED_HOSTS or '*' in ALLOWED_HOSTS:
         raise RuntimeError('Production requires DEBUG off and explicit allowed hosts.')
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    USE_X_FORWARDED_HOST = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = True
@@ -60,6 +79,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'khaothi_app.services.firestore_sync.FirestoreSyncMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    *(['whitenoise.middleware.WhiteNoiseMiddleware'] if find_spec('whitenoise') else []),
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -91,16 +111,38 @@ WSGI_APPLICATION = 'khaothi_project.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-        'OPTIONS': {
-            'timeout': 20,
-            'transaction_mode': 'IMMEDIATE',
+def _database_from_url(raw_url):
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ('postgres', 'postgresql'):
+        raise RuntimeError(f'Unsupported DATABASE_URL scheme: {parsed.scheme}')
+    options = {key: values[-1] for key, values in parse_qs(parsed.query).items() if values}
+    options.setdefault('sslmode', 'require')
+    return {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': unquote(parsed.path.lstrip('/')),
+        'USER': unquote(parsed.username or ''),
+        'PASSWORD': unquote(parsed.password or ''),
+        'HOST': parsed.hostname or '',
+        'PORT': str(parsed.port or 5432),
+        'CONN_MAX_AGE': 0 if ON_VERCEL else 60,
+        'OPTIONS': options,
+    }
+
+
+_database_url = (os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL') or '').strip()
+if _database_url:
+    DATABASES = {'default': _database_from_url(_database_url)}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+            'OPTIONS': {
+                'timeout': 20,
+                'transaction_mode': 'IMMEDIATE',
+            }
         }
     }
-}
 
 
 # Password validation
@@ -137,13 +179,15 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'static_collected'
+WHITENOISE_USE_FINDERS = True
 
 # Media files (user-uploaded files)
 MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+MEDIA_ROOT = '/tmp/khaothi_media' if ON_VERCEL else os.path.join(BASE_DIR, 'media')
 # Evidence files are stored outside MEDIA_ROOT and served only by an authenticated view.
-PRIVATE_UPLOAD_ROOT = os.path.join(BASE_DIR, 'private_uploads')
+PRIVATE_UPLOAD_ROOT = '/tmp/khaothi_private_uploads' if ON_VERCEL else os.path.join(BASE_DIR, 'private_uploads')
 
 
 AUTH_USER_MODEL = 'khaothi_app.User'
@@ -157,8 +201,8 @@ MIS_CATALOG_TOKEN = os.environ.get('KHAOTHI_MIS_CATALOG_TOKEN', '').strip()
 
 RESULTS_TOKEN = os.environ.get('KHAOTHI_RESULTS_TOKEN', '').strip()
 
-EXAM_BACKUP_ROOT = BASE_DIR / 'backups'
-EXAM_BACKUP_ENABLED = os.environ.get('KHAOTHI_AUTO_BACKUP', '1') == '1'
+EXAM_BACKUP_ROOT = Path('/tmp/khaothi_backups') if ON_VERCEL else BASE_DIR / 'backups'
+EXAM_BACKUP_ENABLED = os.environ.get('KHAOTHI_AUTO_BACKUP', '0' if ON_VERCEL else '1') == '1'
 EXAM_REMINDER_HOURS = int(os.environ.get('KHAOTHI_REMINDER_HOURS', '48'))
 
 # Keep disabled until Firestore data has been reconciled. When enabled, model

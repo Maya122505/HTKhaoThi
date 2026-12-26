@@ -51,10 +51,12 @@ class FirestoreSyncMiddleware:
         if (settings.FIREBASE_NATIVE_REMINDERS or settings.FIREBASE_NATIVE_RESULTS or settings.FIREBASE_NATIVE_INVIGILATION) and settings.FIREBASE_DUAL_WRITE:
             recover_native_projections()
         if settings.FIREBASE_DUAL_WRITE:
-            try:
-                call_command('firestore_flush', commit=True, stdout=io.StringIO())
-            except Exception:
-                logger.exception('Firestore outbox replay failed; changes retained')
+            from django.db import connection
+            if connection.vendor == 'sqlite':
+                try:
+                    call_command('firestore_flush', commit=True, stdout=io.StringIO())
+                except Exception:
+                    logger.exception('Firestore outbox replay failed; changes retained')
         return response
 
 

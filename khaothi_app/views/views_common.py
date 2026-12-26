@@ -237,6 +237,63 @@ class ClientErrorAPI(RoleAPIView):
         return Response({'status': 'logged'})
 
 
+def _bag_label(t, stage, role, checked):
+    if role == 'tkct' and stage == 'MoiTao' and checked:
+        return 'Đã đối chiếu hợp lệ'
+    return {
+        'MoiTao': 'Đã tạo phách', 'DaDuyetBangDiem': 'Đã duyệt bảng điểm',
+        'DaDuyet': 'Đã duyệt bảng điểm', 'DaTraVeTKT': 'Đã trả bài',
+        'DaDoiChieu': 'Đã đối chiếu hợp lệ', 'KhoaDaPheDuyet': 'Khoa đã phê duyệt',
+    }.get(stage, t.get_trang_thai_display())
+
+
+def _overview_bags(role):
+    """No student names, scores or individual codes are needed for dashboard cards."""
+    from ..models import MaPhach
+    from ..services.services_tkt import score_stage
+    counts = MaPhach.objects.values('tui_phach_id').annotate(
+        total=Count('pk'),
+        restored=Count('thi_sinh__ngay_hoi_phach'),
+        checked=Count('pk', filter=Q(trang_thai='DaKiemMa')),
+        final=Count('doi_soat__diem_cuoi_cung', filter=Q(doi_soat__trang_thai__in=['DaDoiSoat','DaPhucKhao'])),
+        rooms=Count('thi_sinh__lich_thi_id', distinct=True),
+    )
+    by_bag = {row['tui_phach_id']: row for row in counts}
+    rows = []
+    for bag in TuiPhach.objects.select_related('hoc_phan').all():
+        row = by_bag.get(bag.pk, {})
+        n = row.get('total', 0)
+        stage = score_stage(bag, n > 0 and row['restored'] == n, all_final=n > 0 and row['final'] == n)
+        label = _bag_label(bag, stage, role, n > 0 and row['checked'] == n)
+        if role == 'ldp':
+            rows.append({'status': label})
+        else:
+            rows.append({'id': bag.pk, 'subjectName': bag.hoc_phan.ten_hoc_phan if bag.hoc_phan else 'Học phần',
+                         'status': label, 'papers': n or bag.so_luong_bai, 'roomCount': row.get('rooms', 0)})
+    return rows
+
+
+def _bag_rows(bags, identities):
+    """Fetch only the columns needed by the score and identity projections."""
+    from collections import defaultdict, namedtuple
+    from ..models import MaPhach
+
+    Result = namedtuple('Result', 'trang_thai diem_cuoi_cung')
+    Code = namedtuple('Code', 'pk ma_phach trang_thai thi_sinh_id restored room schedule sbd name doi_soat')
+    fields = ['tui_phach_id', 'ma_phach', 'trang_thai', 'thi_sinh_id',
+              'thi_sinh__ngay_hoi_phach', 'doi_soat__trang_thai', 'doi_soat__diem_cuoi_cung',
+              'thi_sinh__lich_thi_id']
+    if identities:
+        fields.extend(['thi_sinh__lich_thi__phong_thi__ten_phong', 'thi_sinh__sbd', 'thi_sinh__sinh_vien__ho_ten'])
+    grouped = defaultdict(list)
+    rows = MaPhach.objects.filter(tui_phach__in=bags).values_list(*fields)
+    for bag, code, state, candidate, restored, status_code, grade, schedule, *identity in rows.iterator():
+        room, sbd, name = identity or (None, None, None)
+        result = Result(status_code, grade) if status_code is not None else None
+        grouped[bag].append(Code(code, code, state, candidate, restored, room, schedule, sbd, name, result))
+    return grouped
+
+
 class GetStateAPI(RoleAPIView):
     """
     API DRF đồng bộ dữ liệu động từ Django ORM CSDL cho Frontend JavaScript.
@@ -246,15 +303,30 @@ class GetStateAPI(RoleAPIView):
 
     def get(self, request, *args, **kwargs):
         role = request.user.role
+        scope = request.query_params.get('scope')
+        allowed = {'invigilation': ('tkt',), 'planning': ('tkt',), 'recipients': ('tkt',),
+                   'scores': ('tkt',), 'approvals': ('ldp',), 'overview': ('ldp', 'tkct', 'gv')}
+        if scope and role not in allowed.get(scope, ()):
+            return Response({'error': 'Không có quyền xem dữ liệu này.'}, status=403)
+        if scope == 'recipients':
+            return Response({'actorUsers': list(User.objects.filter(role='dvcm', is_active=True)
+                                                .values('id', 'username', 'full_name', 'role'))})
+        monitoring = scope == 'invigilation'
+        summary = scope == 'overview'
+        skip_schedule = scope in ('scores', 'approvals', 'planning') or summary
         # Use the authoritative scoped projection until Firestore has equivalent access checks.
         lich_queryset = LichThi.objects.select_related('lop_hp__hoc_phan', 'ca_thi', 'phong_thi').all()
-        if role == 'gv':
+        if skip_schedule:
+            lich_queryset = lich_queryset.none()
+        elif role == 'gv':
             lich_queryset = lich_queryset.filter(phan_cong_coi_thi__can_bo__user=request.user, phan_cong_coi_thi__trang_thai='HieuLuc').distinct()
         elif role in ('tkct', 'tkcoithi'):
             lich_queryset = lich_queryset.filter(giao_nhan_chi_tiet__phieu__loai_phieu='TKT_TO_TKCT', giao_nhan_chi_tiet__phieu__trang_thai='DaHoanTat').distinct()
-        elif role == 'dvcm' or (role not in ('tkt', 'ldp', 'cvht')):
+        elif role not in ('tkt', 'ldp'):
             lich_queryset = lich_queryset.none()
-        if role in ('tkt', 'ldp', 'cvht'):
+        if scope in ('overview', 'scores', 'approvals', 'invigilation'):
+            ky_this, ca_this = [], []
+        elif role in ('tkt', 'ldp', 'cvht'):
             ky_this = list(KyThi.objects.values())
             ca_this = list(CaThi.objects.values())
         else:
@@ -265,13 +337,26 @@ class GetStateAPI(RoleAPIView):
         for shift in ca_this:
             shift['ky_thi'] = shift['ky_thi_id']
         classes = []
-        if role == 'tkt':
+        exam_id = request.query_params.get('exam') if scope == 'planning' else None
+        if role == 'tkt' and (not scope or exam_id):
+            courses = LopHocPhan.objects.all()
+            if exam_id:
+                selected = next((e for e in ky_this if str(e['ma_ky_thi']) == exam_id), None)
+                if selected is None:
+                    return Response({'error': 'Không tìm thấy kỳ thi.'}, status=404)
+                if selected['trang_thai'] == 'DaKetThuc':
+                    return Response({'error': 'Kỳ thi đã kết thúc.'}, status=409)
+                courses = courses.filter(nam_hoc=selected['nam_hoc'])
             from ..models import HoSoVangThi
             pending = set(HoSoVangThi.objects.filter(trang_thai='ChapNhan', thi_sinh_thay_the__isnull=True)
                           .values_list('danh_sach_thi_sinh__lich_thi__lop_hp_id', flat=True))
-            classes = list(LopHocPhan.objects.values(
+            classes = list(courses.values(
                 'ma_lop_hp', 'hoc_phan_id', 'hoc_ky', 'nam_hoc', 'hoc_phan__ten_hoc_phan'
             ).annotate(eligible_count=Count('sinh_vien_lien_ket', filter=Q(sinh_vien_lien_ket__is_eligible=True))))
+            if exam_id:
+                classes = [c for c in classes if semester_code(c['hoc_ky']) == selected['semester_code']]
+            if exam_id and not classes:
+                return Response({'classes': []})
             from ..services.eligibility import decisions
             effective = decisions([item['ma_lop_hp'] for item in classes])
             for course in classes:
@@ -281,6 +366,17 @@ class GetStateAPI(RoleAPIView):
                     course['eligibility_block'] = block
                 course['semester_code'] = semester_code(course['hoc_ky'])
                 course['needs_replacement'] = course['ma_lop_hp'] in pending
+        if scope == 'planning':
+            if exam_id:
+                return Response({'classes': classes})
+            from django.db.models import F
+            return Response({
+                'classes': classes, 'kyThiData': ky_this, 'caThiData': ca_this,
+                'roomsData': [{'ma_phong': p.pk, 'name': p.ten_phong, 'capacity': p.suc_chua,
+                               'status': p.trang_thai} for p in PhongThi.objects.order_by('ma_phong')],
+                'canBoCoiThiData': list(PhanCongCoiThi.objects.filter(trang_thai='HieuLuc').values(
+                    'lich_thi_id', 'vai_tro', ho_ten=F('can_bo__ho_ten'))),
+            })
         from ..services.scheduling import not_started
         lich_this = []
         for l in lich_queryset:
@@ -308,19 +404,9 @@ class GetStateAPI(RoleAPIView):
             })
             
         phong_this = []
-        lich_thi_da_giao = LichThi.objects.select_related('lop_hp__hoc_phan__khoa', 'lop_hp__hoc_phan__bo_mon__khoa', 'phong_thi')
-        if role == 'tkct':
-            lich_thi_da_giao = lich_thi_da_giao.filter(
-                giao_nhan_chi_tiet__phieu__loai_phieu='TKT_TO_TKCT',
-                giao_nhan_chi_tiet__phieu__trang_thai='DaHoanTat'
-            ).distinct()
-        if role == 'gv':
-            lich_thi_da_giao = lich_thi_da_giao.filter(phan_cong_coi_thi__can_bo__user=request.user, phan_cong_coi_thi__trang_thai='HieuLuc').distinct()
-        elif role == 'dvcm':
-            lich_thi_da_giao = lich_thi_da_giao.none()
-        elif role not in ('tkt', 'tkct', 'tkcoithi', 'ldp', 'cvht'):
-            lich_thi_da_giao = lich_thi_da_giao.none()
-        lich_thi_da_giao = lich_thi_da_giao.select_related('tui_bai_thi')
+        lich_thi_da_giao = lich_queryset.select_related(
+            'lop_hp__hoc_phan__khoa', 'lop_hp__hoc_phan__bo_mon__khoa', 'tui_bai_thi'
+        )
         for l in lich_thi_da_giao:
             count = l.tui_bai_thi.so_luong_bai if hasattr(l, 'tui_bai_thi') else l.so_luong_sv
             hp = l.lop_hp.hoc_phan if (l.lop_hp and l.lop_hp.hoc_phan) else None
@@ -340,6 +426,9 @@ class GetStateAPI(RoleAPIView):
                 'ten_mon': hp_name,
                 'ma_hp': hp_code,
                 'registered': l.so_luong_sv,
+                'lop_hp_id': l.lop_hp_id,
+                'ngay_thi': l.ngay_thi,
+                'ca': l.ca_thi.ten_ca if l.ca_thi else '',
                 'papers': count,
                 'sl': count,
                 'so_bai': count,
@@ -356,186 +445,11 @@ class GetStateAPI(RoleAPIView):
                 'khoa': khoa_name,
             })
             
-        tui_phachs = []
-        from khaothi_app.models import PhanCongChamThi
-        bags = TuiPhach.objects.select_related('hoc_phan', 'nguoi_duyet_khoa', 'nguoi_duyet_diem').prefetch_related(
-            'danh_sach_phach__thi_sinh__sinh_vien',
-            'danh_sach_phach__thi_sinh__lich_thi__phong_thi',
-            'phan_cong_cham__giang_vien'
-        )
-        if request.user.role == 'gv':
-            bags = bags.filter(phan_cong_cham__giang_vien__user=request.user).distinct()
-        elif request.user.role == 'dvcm':
-            bags = bags.filter(faculty_scope('hoc_phan__', 'nhan_vien__user', request.user))
-        elif request.user.role == 'tkcoithi':
-            bags = bags.none()
-        if role in ('dvcm', 'ldp', 'tkt', 'gv'):
-            bags = bags.prefetch_related('danh_sach_phach__doi_soat')
-        if role in ('gv', 'dvcm'):
-            from django.db.models import Prefetch
-            bags = bags.prefetch_related(Prefetch(
-                'giao_nhan_chi_tiet', queryset=ChiTietGiaoNhan.objects.select_related('phieu')
-            ))
-        own_scores = {}
-        if role == 'gv':
-            from ..models import DiemThi
-            own_scores = dict(DiemThi.objects.filter(
-                can_bo__user=request.user, ma_phach__tui_phach__in=bags
-            ).values_list('ma_phach_id', 'diem'))
-        from ..services.services_tkt import score_stage, reconciliation_problem, grader_handover_options
-        outgoing = {'dvcm': 'DVCM_TO_TKT', 'tkct': 'TKCT_TO_TKT'}.get(role)
-        transferred = set(ChiTietGiaoNhan.objects.filter(
-            phieu__loai_phieu=outgoing).exclude(phieu__trang_thai='DaHuy')
-            .values_list('tui_phach_id', flat=True)) if outgoing else set()
-        for t in bags:
-            hp = t.hoc_phan
-            hp_code = hp.ma_hoc_phan if hp else ''
-            hp_name = hp.ten_hoc_phan if hp else 'Học phần'
-            
-            phach_list = []
-            phach_student_map = {}
-            rooms_set = set()
-            
-            ma_phachs = sorted(t.danh_sach_phach.all(), key=lambda m: m.thi_sinh_id or 0)
-            n = len(ma_phachs)
-            
-            for idx, mp in enumerate(ma_phachs):
-                # Randomized 3-digit phách code (e.g. P-482, P-109, P-753) for anonymization
-                phach_code = mp.ma_phach
-                phach_list.append(phach_code)
-                ts = mp.thi_sinh
-                if ts and request.user.role in ('tkt', 'tkct'):
-                    if ts.lich_thi and ts.lich_thi.phong_thi:
-                        rooms_set.add(ts.lich_thi.phong_thi.ten_phong)
-                    sv_name = ts.sinh_vien.ho_ten if (ts.sinh_vien and ts.sinh_vien.ho_ten) else 'Sinh viên'
-                    sbd_code = ts.sbd or '—'
-                    phach_student_map[phach_code] = {
-                        'sbd': sbd_code,
-                        'name': sv_name
-                    }
-            
-            rooms = sorted(rooms_set)
-            if role == 'tkct':
-                rooms = sorted({m.thi_sinh.lich_thi_id for m in ma_phachs if m.thi_sinh_id})
-            so_bai = len(phach_list) if phach_list else t.so_luong_bai
-
-            restored = bool(ma_phachs) and all(m.thi_sinh_id and m.thi_sinh.ngay_hoi_phach for m in ma_phachs)
-            stage = score_stage(t, restored)
-            problem = ''
-            if role in ('tkt', 'dvcm', 'ldp') and stage in ('DaDoiChieu','KhoaDaPheDuyet','DaDuyetBangDiem'):
-                problem = reconciliation_problem(t, ma_phachs)
-                if role == 'tkt' and not problem and not restored:
-                    if any(not m.thi_sinh_id for m in ma_phachs):
-                        problem = 'Thiếu liên kết mã phách với thí sinh.'
-                    elif any(m.thi_sinh.ngay_hoi_phach for m in ma_phachs):
-                        problem = 'Đã hồi phách một phần. Cần kiểm tra hồ sơ gốc.'
-            status_ui = {
-                'MoiTao': 'Đã tạo phách', 'DaDuyetBangDiem': 'Đã duyệt bảng điểm',
-                'DaDuyet': 'Đã duyệt bảng điểm', 'DaTraVeTKT': 'Đã trả bài',
-                'DaDoiChieu': 'Đã đối chiếu hợp lệ', 'KhoaDaPheDuyet': 'Khoa đã phê duyệt',
-            }.get(stage, t.get_trang_thai_display())
-            if role == 'tkct' and stage == 'MoiTao' and ma_phachs and all(m.trang_thai == 'DaKiemMa' for m in ma_phachs):
-                status_ui = 'Đã đối chiếu hợp lệ'
-
-            # Lấy grader thực tế từ PhanCongChamThi
-            phan_congs = [a for a in t.phan_cong_cham.all() if a.loai_phan_cong == 'ChamChinh']
-            custody = grader_handover_options(t, request.user, scores=own_scores) if role in ('gv', 'dvcm') else {}
-            grader1_str = ''
-            grader2_str = ''
-            for assignment in phan_congs:
-                if assignment.vai_tro == 'Cán bộ chấm thi 1':
-                    grader1_str = assignment.giang_vien.ma_giang_vien
-                elif assignment.vai_tro == 'Cán bộ chấm thi 2':
-                    grader2_str = assignment.giang_vien.ma_giang_vien
-
-            tui_phachs.append({
-                'id': t.ma_tui,
-                'ma_tui': t.ma_tui, 'kyThiId': t.ky_thi_id,
-                'subjectId': hp_code,
-                'subjectName': hp_name,
-                'mon': hp_name,
-                'ten_mon': hp_name,
-                'papers': so_bai,
-                'so_bai': so_bai,
-                'rooms': rooms,
-                'phachGoc': phach_list,
-                'ownScores': {code: own_scores[code] for code in phach_list if code in own_scores},
-                'finalScores': {
-                    m.ma_phach: m.doi_soat.diem_cuoi_cung
-                    for m in ma_phachs if hasattr(m, 'doi_soat')
-                } if role in ('dvcm', 'ldp') else {},
-                'phachStudentMap': phach_student_map,
-                'status': status_ui,
-                'scoreStage': stage,
-                'scoreProblem': problem,
-                'reviewCodes': [m.pk for m in ma_phachs if getattr(getattr(m, 'doi_soat', None), 'trang_thai', '') == 'YeuCauRaSoat']
-                    if role in ('gv', 'tkt') and stage == 'ChoKhopDiem' else [],
-                'mismatchCount': sum(getattr(getattr(m, 'doi_soat', None), 'trang_thai', '') == 'Lech' for m in ma_phachs)
-                    if role == 'tkt' and stage == 'ChoKhopDiem' else 0,
-                'restored': restored,
-                'ngay_cong_bo_diem': t.ngay_cong_bo_diem,
-                **custody,
-                'facultyId': hp.effective_khoa_id if hp else None,
-                'canReturn': t.pk not in transferred and not custody.get('awaitingGraderReturn') and (
-                    (role == 'tkct' and stage == 'DaKhoa' and not phan_congs) or
-                    (role == 'dvcm' and stage in ('DaDoiChieu', 'KhoaDaPheDuyet', 'DaDuyetBangDiem'))
-                ),
-                'trang_thai': t.trang_thai,
-                'grader1': grader1_str,
-                'grader2': grader2_str,
-                # Audit fields mới
-                'nguoi_duyet_khoa': t.nguoi_duyet_khoa.full_name if t.nguoi_duyet_khoa else None,
-                'ngay_duyet_khoa': str(t.ngay_duyet_khoa) if t.ngay_duyet_khoa else None,
-                'nguoi_duyet_diem': t.nguoi_duyet_diem.full_name if t.nguoi_duyet_diem else None,
-                'ngay_duyet_diem': str(t.ngay_duyet_diem) if t.ngay_duyet_diem else None,
-                'created_at': str(t.created_at) if t.created_at else None,
-            })
-            
-        phieu_giao_nhan = []
-        phieus = PhieuGiaoNhan.objects.select_related('nguoi_giao', 'nguoi_nhan').prefetch_related(
-            'chi_tiet__lich_thi__tui_bai_thi', 'chi_tiet__lich_thi__lop_hp__hoc_phan'
-        )
-        if request.user.role not in ('tkt', 'ldp', 'cvht'):
-            phieus = phieus.filter(Q(nguoi_giao=request.user) | Q(nguoi_nhan=request.user))
-        for p in phieus:
-            sender_role = p.nguoi_giao.role if (p.nguoi_giao and hasattr(p.nguoi_giao, 'role') and p.nguoi_giao.role) else (p.nguoi_giao.username if p.nguoi_giao else '')
-            receiver_role = p.nguoi_nhan.role if (p.nguoi_nhan and hasattr(p.nguoi_nhan, 'role') and p.nguoi_nhan.role) else (p.nguoi_nhan.username if p.nguoi_nhan else '')
-            phieu_giao_nhan.append({
-                'id': p.ma_phieu,
-                'ma_phieu': p.ma_phieu,
-                'attachment': receipt_attachment(p),
-                'canRespond': p.nguoi_nhan_id == request.user.pk and p.trang_thai == 'ChoXacNhan',
-                'sender': sender_role,
-                'sender_name': p.nguoi_giao.full_name if p.nguoi_giao else 'Bên giao',
-                'receiver': receiver_role,
-                'recipient': receiver_role,
-                'receiver_name': p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận',
-                'recipient_name': p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận',
-                'flow': f"{p.nguoi_giao.full_name if p.nguoi_giao else 'Bên giao'} ➔ {p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận'}",
-                'qty': p.chi_tiet.count(),
-                'status': {'ChoXacNhan': 'Chờ bạn xác nhận' if p.nguoi_nhan_id == request.user.pk else 'Chờ bên nhận xác nhận', 'DaHoanTat': 'Đã hoàn tất', 'DaHuy': 'Bị từ chối', 'DaXacNhan': 'Đã xác nhận'}.get(p.trang_thai, p.trang_thai),
-                'trang_thai': p.trang_thai,
-                'date': str(p.ngay_giao),
-                'rejectReason': p.log_xac_nhan if p.trang_thai == 'DaHuy' else '',
-                'type': p.get_loai_phieu_display(), 'loai_phieu': p.loai_phieu,
-                'roomDetails': [{
-                    'id': ct.lich_thi_id,
-                    'subjectName': ct.lich_thi.lop_hp.hoc_phan.ten_hoc_phan
-                    if ct.lich_thi.lop_hp_id and ct.lich_thi.lop_hp.hoc_phan_id else '',
-                    'papers': getattr(getattr(ct.lich_thi, 'tui_bai_thi', None), 'so_luong_bai', None),
-                } for ct in p.chi_tiet.all() if ct.lich_thi_id],
-                'rooms': [ct.lich_thi_id for ct in p.chi_tiet.all() if ct.lich_thi_id],
-                'bags': [ct.tui_phach_id for ct in p.chi_tiet.all() if ct.tui_phach_id],
-                'appeals': [ct.don_phuc_khao_id for ct in p.chi_tiet.all() if ct.don_phuc_khao_id],
-            })
-            
         can_bo_coi_thi = []
         assignment_qs = PhanCongCoiThi.objects.select_related(
             'can_bo__khoa', 'can_bo__bo_mon__khoa', 'lich_thi__ca_thi', 'lich_thi__phong_thi', 'lich_thi__lop_hp__hoc_phan'
         ).filter(trang_thai='HieuLuc')
-        if role == 'gv':
-            assignment_qs = assignment_qs.filter(can_bo__user=request.user)
-        elif role not in ('tkt', 'ldp', 'cvht'):
+        if skip_schedule or role not in ('tkt', 'ldp'):
             assignment_qs = assignment_qs.none()
         for pc in assignment_qs:
             can_bo_coi_thi.append({
@@ -571,7 +485,196 @@ class GetStateAPI(RoleAPIView):
                 'confirmed': pc.is_confirmed,
             } for pc in assignments]
             can_bo_coi_thi = [{'code': my_gv.ma_giang_vien, 'history': history}] if my_gv else []
+            if summary:
+                return Response({'currentGvCode': my_gv.ma_giang_vien if my_gv else '',
+                                 'canBoCoiThiData': can_bo_coi_thi})
 
+        if monitoring:
+            return Response({
+                'lichThiData': lich_this,
+                'phongThiGocData': phong_this,
+                'canBoCoiThiData': can_bo_coi_thi,
+            })
+
+        tui_phachs = _overview_bags(role) if summary else []
+        from khaothi_app.models import PhanCongChamThi
+        bags = TuiPhach.objects.select_related('hoc_phan', 'nguoi_duyet_khoa', 'nguoi_duyet_diem').prefetch_related(
+            'phan_cong_cham__giang_vien'
+        )
+        if summary:
+            bags = bags.none()
+        elif request.user.role == 'gv':
+            bags = bags.filter(phan_cong_cham__giang_vien__user=request.user).distinct()
+        elif request.user.role == 'dvcm':
+            bags = bags.filter(faculty_scope('hoc_phan__', 'nhan_vien__user', request.user))
+        elif role not in ('tkt', 'tkct', 'ldp'):
+            bags = bags.none()
+        identities = role in ('tkt', 'tkct') and not scope
+        grouped_codes = _bag_rows(bags, identities)
+        if role in ('gv', 'dvcm'):
+            from django.db.models import Prefetch
+            bags = bags.prefetch_related(Prefetch(
+                'giao_nhan_chi_tiet', queryset=ChiTietGiaoNhan.objects.select_related('phieu')
+            ))
+        own_scores = {}
+        if role == 'gv':
+            from ..models import DiemThi
+            own_scores = dict(DiemThi.objects.filter(
+                can_bo__user=request.user, ma_phach__tui_phach__in=bags
+            ).values_list('ma_phach_id', 'diem'))
+        from ..services.services_tkt import score_stage, reconciliation_problem, grader_handover_options
+        outgoing = {'dvcm': 'DVCM_TO_TKT', 'tkct': 'TKCT_TO_TKT'}.get(role)
+        transferred = set(ChiTietGiaoNhan.objects.filter(
+            phieu__loai_phieu=outgoing).exclude(phieu__trang_thai='DaHuy')
+            .values_list('tui_phach_id', flat=True)) if outgoing and not summary else set()
+        for t in bags:
+            hp = t.hoc_phan
+            hp_code = hp.ma_hoc_phan if hp else ''
+            hp_name = hp.ten_hoc_phan if hp else 'Học phần'
+            
+            phach_list = []
+            phach_student_map = {}
+            rooms_set = set()
+            
+            ma_phachs = sorted(grouped_codes[t.pk], key=lambda m: m.thi_sinh_id or 0)
+            phach_list = [m.pk for m in ma_phachs]
+            if identities:
+                for m in ma_phachs:
+                    if m.thi_sinh_id:
+                        if m.room is not None:
+                            rooms_set.add(m.room)
+                        phach_student_map[m.pk] = {'sbd': m.sbd or '—', 'name': m.name or 'Sinh viên'}
+            rooms = sorted(rooms_set)
+            if role == 'tkct':
+                rooms = sorted({m.schedule for m in ma_phachs if m.thi_sinh_id})
+            so_bai = len(phach_list) if phach_list else t.so_luong_bai
+            restored = bool(ma_phachs) and all(m.thi_sinh_id and m.restored for m in ma_phachs)
+            stage = score_stage(t, restored, codes=ma_phachs)
+            problem = ''
+            if role in ('tkt', 'dvcm', 'ldp') and stage in ('DaDoiChieu','KhoaDaPheDuyet','DaDuyetBangDiem'):
+                problem = reconciliation_problem(t, ma_phachs)
+                if role == 'tkt' and not problem and not restored:
+                    if any(not m.thi_sinh_id for m in ma_phachs):
+                        problem = 'Thiếu liên kết mã phách với thí sinh.'
+                    elif any(m.restored for m in ma_phachs):
+                        problem = 'Đã hồi phách một phần. Cần kiểm tra hồ sơ gốc.'
+            status_ui = _bag_label(t, stage, role, bool(ma_phachs) and all(m.trang_thai == 'DaKiemMa' for m in ma_phachs))
+            # Lấy grader thực tế từ PhanCongChamThi
+            phan_congs = [a for a in t.phan_cong_cham.all() if a.loai_phan_cong == 'ChamChinh']
+            custody = grader_handover_options(t, request.user, scores=own_scores) if role in ('gv', 'dvcm') else {}
+            grader1_str = ''
+            grader2_str = ''
+            for assignment in phan_congs:
+                if assignment.vai_tro == 'Cán bộ chấm thi 1':
+                    grader1_str = assignment.giang_vien.ma_giang_vien
+                elif assignment.vai_tro == 'Cán bộ chấm thi 2':
+                    grader2_str = assignment.giang_vien.ma_giang_vien
+
+            tui_phachs.append({
+                'id': t.ma_tui,
+                'ma_tui': t.ma_tui, 'kyThiId': t.ky_thi_id,
+                'subjectId': hp_code,
+                'subjectName': hp_name,
+                'mon': hp_name,
+                'ten_mon': hp_name,
+                'papers': so_bai,
+                'so_bai': so_bai,
+                'rooms': rooms,
+                'phachGoc': phach_list,
+                'ownScores': {code: own_scores[code] for code in phach_list if code in own_scores},
+                'finalScores': {
+                    m.ma_phach: m.doi_soat.diem_cuoi_cung
+                    for m in ma_phachs if m.doi_soat is not None
+                } if role in ('dvcm', 'ldp') else {},
+                'phachStudentMap': phach_student_map,
+                'status': status_ui,
+                'scoreStage': stage,
+                'scoreProblem': problem,
+                'reviewCodes': [m.pk for m in ma_phachs if getattr(getattr(m, 'doi_soat', None), 'trang_thai', '') == 'YeuCauRaSoat']
+                    if role in ('gv', 'tkt') and stage == 'ChoKhopDiem' else [],
+                'mismatchCount': sum(getattr(getattr(m, 'doi_soat', None), 'trang_thai', '') == 'Lech' for m in ma_phachs)
+                    if role == 'tkt' and stage == 'ChoKhopDiem' else 0,
+                'restored': restored,
+                'ngay_cong_bo_diem': t.ngay_cong_bo_diem,
+                **custody,
+                'facultyId': hp.effective_khoa_id if hp else None,
+                'canReturn': t.pk not in transferred and not custody.get('awaitingGraderReturn') and (
+                    (role == 'tkct' and stage == 'DaKhoa' and not phan_congs) or
+                    (role == 'dvcm' and stage in ('DaDoiChieu', 'KhoaDaPheDuyet', 'DaDuyetBangDiem'))
+                ),
+                'trang_thai': t.trang_thai,
+                'grader1': grader1_str,
+                'grader2': grader2_str,
+                # Audit fields mới
+                'nguoi_duyet_khoa': t.nguoi_duyet_khoa.full_name if t.nguoi_duyet_khoa else None,
+                'ngay_duyet_khoa': str(t.ngay_duyet_khoa) if t.ngay_duyet_khoa else None,
+                'nguoi_duyet_diem': t.nguoi_duyet_diem.full_name if t.nguoi_duyet_diem else None,
+                'ngay_duyet_diem': str(t.ngay_duyet_diem) if t.ngay_duyet_diem else None,
+                'created_at': str(t.created_at) if t.created_at else None,
+            })
+            
+        if scope == 'scores':
+            fields = ('id', 'subjectName', 'papers', 'scoreStage', 'status', 'restored',
+                      'scoreProblem', 'reviewCodes', 'mismatchCount', 'ngay_cong_bo_diem')
+            return Response({'tuiPhachData': [{k: t[k] for k in fields} for t in tui_phachs]})
+        if summary and role == 'tkct':
+            slips = PhieuGiaoNhan.objects.filter(
+                Q(nguoi_nhan=request.user, trang_thai='ChoXacNhan') |
+                Q(nguoi_giao=request.user, trang_thai='DaHuy'))
+            return Response({
+                'tuiPhachData': tui_phachs,
+                'pendingRooms': LichThi.objects.filter(
+                    trang_thai_bai_thi='DaChotCa', giao_nhan_chi_tiet__phieu__loai_phieu='TKT_TO_TKCT',
+                    giao_nhan_chi_tiet__phieu__trang_thai='DaHoanTat'
+                ).filter(Q(tui_bai_thi__so_luong_bai__gt=0) |
+                         Q(tui_bai_thi__isnull=True, so_luong_sv__gt=0)).distinct().count(),
+                'phieuGiaoNhanData': [
+                    {'id': p.pk, 'canRespond': p.trang_thai == 'ChoXacNhan',
+                     'sender': 'tkct' if p.nguoi_giao_id == request.user.pk else '',
+                     'status': 'Bị từ chối' if p.trang_thai == 'DaHuy' else 'Chờ bạn xác nhận',
+                     'rejectReason': p.log_xac_nhan if p.trang_thai == 'DaHuy' else ''}
+                    for p in slips],
+            })
+        phieu_giao_nhan = []
+        phieus = PhieuGiaoNhan.objects.select_related('nguoi_giao', 'nguoi_nhan').prefetch_related(
+            'chi_tiet__lich_thi__tui_bai_thi', 'chi_tiet__lich_thi__lop_hp__hoc_phan'
+        )
+        if role == 'cvht' or skip_schedule:
+            phieus = phieus.none()
+        elif role not in ('tkt', 'ldp'):
+            phieus = phieus.filter(Q(nguoi_giao=request.user) | Q(nguoi_nhan=request.user))
+        for p in phieus:
+            sender_role = p.nguoi_giao.role if (p.nguoi_giao and hasattr(p.nguoi_giao, 'role') and p.nguoi_giao.role) else (p.nguoi_giao.username if p.nguoi_giao else '')
+            receiver_role = p.nguoi_nhan.role if (p.nguoi_nhan and hasattr(p.nguoi_nhan, 'role') and p.nguoi_nhan.role) else (p.nguoi_nhan.username if p.nguoi_nhan else '')
+            phieu_giao_nhan.append({
+                'id': p.ma_phieu,
+                'ma_phieu': p.ma_phieu,
+                'attachment': receipt_attachment(p),
+                'canRespond': p.nguoi_nhan_id == request.user.pk and p.trang_thai == 'ChoXacNhan',
+                'sender': sender_role,
+                'sender_name': p.nguoi_giao.full_name if p.nguoi_giao else 'Bên giao',
+                'receiver': receiver_role,
+                'recipient': receiver_role,
+                'receiver_name': p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận',
+                'recipient_name': p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận',
+                'flow': f"{p.nguoi_giao.full_name if p.nguoi_giao else 'Bên giao'} ➔ {p.nguoi_nhan.full_name if p.nguoi_nhan else 'Bên nhận'}",
+                'qty': p.chi_tiet.count(),
+                'status': {'ChoXacNhan': 'Chờ bạn xác nhận' if p.nguoi_nhan_id == request.user.pk else 'Chờ bên nhận xác nhận', 'DaHoanTat': 'Đã hoàn tất', 'DaHuy': 'Bị từ chối', 'DaXacNhan': 'Đã xác nhận'}.get(p.trang_thai, p.trang_thai),
+                'trang_thai': p.trang_thai,
+                'date': str(p.ngay_giao),
+                'rejectReason': p.log_xac_nhan if p.trang_thai == 'DaHuy' else '',
+                'type': p.get_loai_phieu_display(), 'loai_phieu': p.loai_phieu,
+                'roomDetails': [{
+                    'id': ct.lich_thi_id,
+                    'subjectName': ct.lich_thi.lop_hp.hoc_phan.ten_hoc_phan
+                    if ct.lich_thi.lop_hp_id and ct.lich_thi.lop_hp.hoc_phan_id else '',
+                    'papers': getattr(getattr(ct.lich_thi, 'tui_bai_thi', None), 'so_luong_bai', None),
+                } for ct in p.chi_tiet.all() if ct.lich_thi_id],
+                'rooms': [ct.lich_thi_id for ct in p.chi_tiet.all() if ct.lich_thi_id],
+                'bags': [ct.tui_phach_id for ct in p.chi_tiet.all() if ct.tui_phach_id],
+                'appeals': [ct.don_phuc_khao_id for ct in p.chi_tiet.all() if ct.don_phuc_khao_id],
+            })
+            
         phuc_khao = []
         appeals = DonPhucKhao.objects.select_related(
             'sinh_vien', 'hoc_phan', 'lich_thi__lop_hp__hoc_phan',
@@ -585,7 +688,7 @@ class GetStateAPI(RoleAPIView):
         from ..models import BangDiemHocPhan
         appeal_rows = list(appeals)
         approved_totals = set()
-        if role == 'ldp':
+        if role == 'ldp' and not summary:
             course_ids = {a.effective_lich_thi.lop_hp_id for a in appeal_rows
                           if a.effective_lich_thi and a.effective_lich_thi.lop_hp_id}
             student_ids = {a.effective_sinh_vien_id for a in appeal_rows if a.effective_sinh_vien_id}
@@ -593,6 +696,10 @@ class GetStateAPI(RoleAPIView):
                 trang_thai='DaDuyet', lop_hp_id__in=course_ids, sinh_vien_id__in=student_ids
             ).values_list('lop_hp_id', 'sinh_vien_id'))
         for pk in appeal_rows:
+            if summary:
+                phuc_khao.append({'status': pk.trang_thai,
+                                   'readyForApproval': not pk.requires_custody or pk.pk in returned_ids})
+                continue
             exam = pk.effective_lich_thi
             student = pk.effective_sinh_vien
             course = pk.effective_hoc_phan
@@ -637,6 +744,13 @@ class GetStateAPI(RoleAPIView):
                 'graderPk': codes.get(pk.nguoi_cham_phuc_khao_id), 'canReturn': pk.pk in eligible,
             } for pk in appeals]
 
+        if scope in ('overview', 'approvals'):
+            settlement_fields = ('ngay_duyet',) if summary else (
+                'ma_quyet_toan', 'ky_thi__ten_ky_thi', 'tong_so_ca', 'tong_so_gio', 'tong_tien', 'ngay_duyet')
+            return Response({
+                'tuiPhachData': tui_phachs, 'phucKhaoData': phuc_khao,
+                'settlements': list(QuyetToanThuLao.objects.order_by('-created_at').values(*settlement_fields)),
+            })
         hoc_phans = list(HocPhan.objects.annotate(effective_khoa_id_sql=faculty_id_expression()).values(
             'ma_hoc_phan', 'ma_hp', 'ten_hoc_phan', 'so_tin_chi', 'effective_khoa_id_sql', 'bo_mon_id'))
         for hp_data in hoc_phans:
@@ -726,7 +840,7 @@ class GetStateAPI(RoleAPIView):
                 )
             else:
                 actor_users = actor_users.filter(role='tkt')
-        elif role not in ('ldp', 'cvht'):
+        elif role != 'ldp':
             actor_users = actor_users.none()
         actor_fields = ['id', 'username', 'full_name', 'role']
         if role == 'gv':

@@ -3,12 +3,14 @@
 {% block title %}Cổng Giảng viên & CB Chấm thi - VNUK{% endblock %}
 
 {% block content %}
+    {% include 'khaothi_app/_shared/_overview_start.html' with portal='gv' %}
     {% include 'khaothi_app/_shared/_header.html' with actor_info='khaothi_app/gv/partials/_actor_info.html' %}
 
     {% include 'khaothi_app/gv/partials/_gv_tabs.html' %}
 
     <!-- Main Container -->
     <main class="flex-1 max-w-[1500px] mx-auto w-full p-6 relative">
+        <div id="portal-loading" role="status">Đang tải dữ liệu…</div>
         
 
         {% include 'khaothi_app/gv/partials/_view_lich_coi_thi.html' %}

@@ -44,9 +44,7 @@ class KyThiPheDuyetAPI(RoleAPIView):
                 item['ca_thi_count'] = counts.get(row.get('_source_pk'), 0)
                 result.append(item)
             return Response(result)
-        ky_this = KyThi.objects.all()
-        serializer = KyThiSerializer(ky_this, many=True)
-        return Response(serializer.data)
+        return Response(KyThiSerializer.listing())
 
     @transaction.atomic
     def post(self, request, *args, **kwargs):

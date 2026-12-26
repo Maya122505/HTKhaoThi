@@ -32,7 +32,7 @@ class PhienBanCotDiemAPI(RoleAPIView):
     def get(self, request, *args, **kwargs):
         if getattr(settings, 'FIREBASE_READS', False):
             rows = FirestoreRepository(PhienBanCotDiem).list()
-            courses = {r.get('_source_pk'): r for r in FirestoreRepository(HocPhan).list()}
+            courses = FirestoreRepository(HocPhan).get_many(row.get('ma_hoc_phan_id') for row in rows)
             return Response([{
                 'ma_phien_ban': row.get('_source_pk'),
                 'ten_phien_ban': row.get('ten_phien_ban'),
@@ -81,7 +81,7 @@ class CauHinhPhucKhaoAPI(RoleAPIView):
     def get(self, request, *args, **kwargs):
         if getattr(settings, 'FIREBASE_READS', False):
             rows = FirestoreRepository(CauHinhPhucKhao).list()
-            courses = {r.get('_source_pk'): r for r in FirestoreRepository(HocPhan).list()}
+            courses = FirestoreRepository(HocPhan).get_many(row.get('ma_hoc_phan_id') for row in rows)
             return Response([{
                 'ma_cau_hinh': row.get('_source_pk'),
                 'thoi_gian_mo_cong': row.get('thoi_gian_mo_cong'),
@@ -233,7 +233,8 @@ class CauHinhVangThiAPI(RoleAPIView):
 
     def get(self, request):
         if getattr(settings, 'FIREBASE_READS', False):
-            globals_rows = {r.get('_source_pk'): r for r in FirestoreRepository(CauHinhHeThong).list()}
+            globals_rows = FirestoreRepository(CauHinhHeThong).get_many(
+                ['absence_prenotice_calendar_days', 'absence_submission_workdays'])
             def config_value(key, default):
                 row = globals_rows.get(key, {})
                 value = row.get('value', default)
@@ -246,12 +247,14 @@ class CauHinhVangThiAPI(RoleAPIView):
                 'ten_ngay_nghi': row.get('ten_ngay_nghi'), 'can_cu': row.get('can_cu'),
                 'ghi_chu': row.get('ghi_chu'),
             } for row in FirestoreRepository(NgayNghiLe).list()]
-            rosters = {r.get('_source_pk'): r for r in FirestoreRepository(DanhSachThiSinh).list()}
-            students = {r.get('_source_pk'): r for r in FirestoreRepository(SinhVien).list()}
+            pending = FirestoreRepository(HoSoVangThi).list(
+                filters={'trang_thai': 'ChoDuyet', 'hinh_thuc_nop': 'DotXuat'})
+            rosters = FirestoreRepository(DanhSachThiSinh).get_many(
+                row.get('danh_sach_thi_sinh_id') for row in pending)
+            students = FirestoreRepository(SinhVien).get_many(
+                roster.get('sinh_vien_id') for roster in rosters.values())
             waiting = []
-            for row in FirestoreRepository(HoSoVangThi).list(filters={'trang_thai': 'ChoDuyet'}):
-                if row.get('hinh_thuc_nop') != 'DotXuat':
-                    continue
+            for row in pending:
                 roster = rosters.get(row.get('danh_sach_thi_sinh_id'), {})
                 student = students.get(roster.get('sinh_vien_id'), {})
                 waiting.append({
@@ -613,24 +616,48 @@ class CapNhatKhoaQuyCheSinhVienAPI(RoleAPIView):
 
     def get(self, request):
         search = request.query_params.get('q', '').strip()
+        paged = 'page_size' in request.query_params
+        try:
+            size = int(request.query_params.get('page_size', 200))
+            if not 1 <= size <= 200:
+                raise ValueError
+        except ValueError:
+            return Response({'error': 'Số dòng mỗi trang phải từ 1 đến 200.'}, status=400)
+        after = request.query_params.get('after', '')
+        fields = ('ho_ten', 'khoa_tuyen_sinh', 'ma_quy_che_dao_tao')
+        limit = size + int(paged)
         if getattr(settings, 'FIREBASE_READS', False):
-            rows = FirestoreRepository(SinhVien).list()
+            repo = FirestoreRepository(SinhVien)
+            rows = []
+            needle = search.casefold()
+            # Firestore cannot filter arbitrary substrings. Stop at the first
+            # complete page of matches instead of materializing the collection.
+            batch = max(100, limit) if search else limit
+            while len(rows) < limit:
+                chunk = list(repo.by_source_key(after=after, fields=fields, limit=batch))
+                for record in chunk:
+                    sid = record['_source_pk']
+                    if needle and needle not in sid.casefold() and needle not in str(record.get('ho_ten', '')).casefold():
+                        continue
+                    rows.append({'ma_sinh_vien': sid, **{key: record.get(key) for key in fields}})
+                    if len(rows) == limit:
+                        break
+                if len(chunk) < batch:
+                    break
+                after = chunk[-1]['_source_pk']
+        else:
+            from django.db.models import Q
+            query = SinhVien.objects.order_by('ma_sinh_vien')
+            if after:
+                query = query.filter(pk__gt=after)
             if search:
-                needle = search.casefold()
-                rows = [r for r in rows if needle in str(r.get('_source_pk', '')).casefold() or needle in str(r.get('ho_ten', '')).casefold()]
-            rows.sort(key=lambda r: str(r.get('_source_pk', '')))
-            return Response([{
-                'ma_sinh_vien': r.get('_source_pk'), 'ho_ten': r.get('ho_ten'),
-                'khoa_tuyen_sinh': r.get('khoa_tuyen_sinh'),
-                'ma_quy_che_dao_tao': r.get('ma_quy_che_dao_tao') or '',
-            } for r in rows[:200]])
-        from django.db.models import Q
-        query = SinhVien.objects.order_by('ma_sinh_vien')
-        if search:
-            query = query.filter(Q(ma_sinh_vien__icontains=search) | Q(ho_ten__icontains=search))
-        return Response([{'ma_sinh_vien': s.pk, 'ho_ten': s.ho_ten,
-                          'khoa_tuyen_sinh': s.khoa_tuyen_sinh,
-                          'ma_quy_che_dao_tao': s.ma_quy_che_dao_tao or ''} for s in query[:200]])
+                query = query.filter(Q(ma_sinh_vien__icontains=search) | Q(ho_ten__icontains=search))
+            rows = list(query.values('ma_sinh_vien', *fields)[:limit])
+        for row in rows:
+            row['ma_quy_che_dao_tao'] = row['ma_quy_che_dao_tao'] or ''
+        if not paged:
+            return Response(rows)
+        return Response({'items': rows[:size], 'next': rows[size-1]['ma_sinh_vien'] if len(rows) > size else None})
 
     @transaction.atomic
     def post(self, request):
@@ -646,6 +673,11 @@ class CapNhatKhoaQuyCheSinhVienAPI(RoleAPIView):
         prepared = []
         for row in rows:
             sid = str(row['ma_sinh_vien']).strip()
+            if 'original' in row and row['original'] != {
+                'khoa_tuyen_sinh': students[sid].khoa_tuyen_sinh,
+                'ma_quy_che_dao_tao': students[sid].ma_quy_che_dao_tao or '',
+            }:
+                return Response({'error': f'Hồ sơ {sid} đã thay đổi. Hãy tải lại trước khi sửa.'}, status=409)
             year = row.get('khoa_tuyen_sinh')
             if year in ('', None):
                 parsed_year = None

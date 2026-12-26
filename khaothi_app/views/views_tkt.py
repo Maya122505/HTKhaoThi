@@ -1,3 +1,6 @@
+from functools import wraps
+from threading import Lock
+
 from ..services.scheduling import semester_code, overlapping_exams, available_lecturers, busy_invigilators, not_started
 from ..services.catalog import eligible_enrollments
 from django.shortcuts import render
@@ -242,6 +245,8 @@ class KyThiAPI(RoleAPIView):
             # the whole transaction boundary is migrated.
             ky_thi_repo = FirestoreRepository(KyThi)
             ca_thi_repo = FirestoreRepository(CaThi)
+            from collections import Counter
+            counts = Counter(shift.get('ky_thi_id') for shift in ca_thi_repo.list())
             result = []
             for row in ky_thi_repo.list():
                 ky_thi_id = row.get('_source_pk')
@@ -249,12 +254,10 @@ class KyThiAPI(RoleAPIView):
                 for field in KyThi._meta.concrete_fields:
                     if not field.primary_key:
                         item[field.name] = row.get(field.attname)
-                item['ca_thi_count'] = len(ca_thi_repo.list(filters={'ky_thi_id': ky_thi_id}))
+                item['ca_thi_count'] = counts[ky_thi_id]
                 result.append(item)
             return Response(result)
-        ky_this = KyThi.objects.all()
-        serializer = KyThiSerializer(ky_this, many=True)
-        return Response(serializer.data)
+        return Response(KyThiSerializer.listing())
 
     @transaction.atomic
     def post(self, request):
@@ -331,15 +334,32 @@ class CaThiAPI(RoleAPIView):
             return _apply()
         return Response(form.errors, status=status.HTTP_400_BAD_REQUEST)
 
+_planning_writer = Lock()
+
+
+def planning_write(method):
+    """Queue local SQLite writers before BEGIN IMMEDIATE, never inside an outer transaction."""
+    atomic_method = transaction.atomic(method)
+
+    @wraps(method)
+    def save(view, request):
+        if (connection.vendor == 'sqlite' and not connection.in_atomic_block
+                and not settings.FIREBASE_NATIVE_PLANNING):
+            with _planning_writer:
+                return atomic_method(view, request)
+        return atomic_method(view, request)
+    return save
+
+
 class LichThiAPI(RoleAPIView):
     required_roles = ('tkt',)
     def get(self, request):
         if getattr(settings, 'FIREBASE_READS', False):
             lich_rows = FirestoreRepository(LichThi).list()
-            lop_rows = {r.get('_source_pk'): r for r in FirestoreRepository(LopHocPhan).list()}
-            hp_rows = {r.get('_source_pk'): r for r in FirestoreRepository(HocPhan).list()}
-            ca_rows = {r.get('_source_pk'): r for r in FirestoreRepository(CaThi).list()}
-            phong_rows = {r.get('_source_pk'): r for r in FirestoreRepository(PhongThi).list()}
+            lop_rows = FirestoreRepository(LopHocPhan).get_many(r.get('lop_hp_id') for r in lich_rows)
+            hp_rows = FirestoreRepository(HocPhan).get_many(r.get('hoc_phan_id') for r in lop_rows.values())
+            ca_rows = FirestoreRepository(CaThi).get_many(r.get('ca_thi_id') for r in lich_rows)
+            phong_rows = FirestoreRepository(PhongThi).get_many(r.get('phong_thi_id') for r in lich_rows)
             tui_rows = {
                 r.get('lich_thi_id'): r for r in FirestoreRepository(TuiBaiThi).list()
             }
@@ -369,7 +389,7 @@ class LichThiAPI(RoleAPIView):
         serializer = LichThiSerializer(lich_this, many=True)
         return Response(serializer.data)
 
-    @transaction.atomic
+    @planning_write
     def post(self, request):
         form = LapLichThiForm(request.data)
         if form.is_valid():
@@ -379,6 +399,8 @@ class LichThiAPI(RoleAPIView):
             hoc_phan = cleaned['hoc_phan']
             if not ca_thi.ky_thi_id or not ca_thi.ngay_thi or phong_thi.trang_thai != 'KhaDung':
                 return Response({'error':'Ca thi thiếu kỳ/ngày thi hoặc phòng không khả dụng.'}, status=409)
+            if ca_thi.ky_thi.trang_thai == 'DaKetThuc':
+                return Response({'error': 'Kỳ thi đã kết thúc, không thể lập thêm lịch.'}, status=409)
             if not phong_thi.suc_chua:
                 return Response({'error': 'Phòng chưa có sức chứa. Cần cập nhật danh mục trước khi xếp lịch.'}, status=409)
             classes = LopHocPhan.objects.select_for_update().filter(
@@ -406,17 +428,17 @@ class LichThiAPI(RoleAPIView):
                     thi_sinh_thay_the__isnull=True)
                 if not pending.exists() or not not_started(ca_thi.ngay_thi, ca_thi):
                     return Response({'error': 'Cần ca chưa bắt đầu và hồ sơ được duyệt của lớp này.'}, status=409)
-            students, review = [], None
+            student_ids, review = [], None
             if not replacement:
                 candidates, review, block = eligible_enrollments(lop_hp, with_review=True)
                 if block:
                     return Response({'error': block}, status=409)
-                students = list(candidates)
-            if conflicts.filter(danh_sach_thi_sinh__sinh_vien_id__in=[r.sinh_vien_id for r in students]).exists():
+                student_ids = list(candidates.values_list('sinh_vien_id', flat=True))
+            if conflicts.filter(danh_sach_thi_sinh__sinh_vien_id__in=student_ids).exists():
                 return Response({'error': 'Có sinh viên đã có lịch thi trùng khung giờ.'}, status=409)
-            if len(students) > phong_thi.suc_chua:
+            if len(student_ids) > phong_thi.suc_chua:
                 return Response({'error': 'Số sinh viên đủ điều kiện vượt sức chứa phòng.'}, status=status.HTTP_400_BAD_REQUEST)
-            if not replacement and not students:
+            if not replacement and not student_ids:
                 return Response({'error': 'Lớp học phần chưa có sinh viên đủ điều kiện dự thi.'}, status=status.HTTP_400_BAD_REQUEST)
             ma_lich = request.data.get('ma_lich_thi') or f"LT-{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
             if LichThi.objects.filter(pk=ma_lich).exists():
@@ -427,17 +449,18 @@ class LichThiAPI(RoleAPIView):
                 lich = LichThi.objects.create(
                     ma_lich_thi=ma_lich, lop_hp=lop_hp,
                     ca_thi=ca_thi, phong_thi=phong_thi,
-                    so_luong_sv=len(students), eligibility_review=review,
+                    so_luong_sv=len(student_ids), eligibility_review=review,
                 )
                 DanhSachThiSinh.objects.bulk_create([
-                    DanhSachThiSinh(lich_thi=lich, sinh_vien=row.sinh_vien, sbd=f'SBD-{index:03d}')
-                    for index, row in enumerate(students, start=1)
+                    DanhSachThiSinh(lich_thi=lich, sinh_vien_id=student_id, sbd=f'SBD-{index:03d}')
+                    for index, student_id in enumerate(student_ids, start=1)
                 ])
                 TuiBaiThi.objects.create(
                     ma_tui_bai=ma_tui_bai, lich_thi=lich,
-                    so_luong_bai=len(students), trang_thai='ChoThuHoi',
+                    so_luong_bai=len(student_ids), trang_thai='ChoThuHoi',
                 )
-                AuditLog.objects.create(actor=request.user, action=f'Lập lịch thi {lich.pk} kèm danh sách {len(students)} thí sinh')
+                AuditLog.objects.create(actor=request.user, action=f'Lập lịch thi {lich.pk} kèm danh sách {len(student_ids)} thí sinh')
+                lop_hp.hoc_phan = hoc_phan
                 return Response(LichThiSerializer(lich).data, status=status.HTTP_201_CREATED)
 
             if settings.FIREBASE_NATIVE_PLANNING:
@@ -454,8 +477,7 @@ class LichThiAPI(RoleAPIView):
                     execute=_apply,
                 )
                 return res
-            with transaction.atomic():
-                return _apply()
+            return _apply()
         return Response(form.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -818,26 +840,44 @@ class InvigilationReportAPI(RoleAPIView):
 
     def get(self, request):
         from ..services.invigilation_report import build_report, firestore_assignments
-        assignments = firestore_assignments() if settings.FIREBASE_READS else active_invigilators()
+        if settings.FIREBASE_READS:
+            assignments = firestore_assignments(request.query_params)
+        else:
+            assignments = active_invigilators().select_related(None).select_related(
+                'can_bo__khoa', 'can_bo__bo_mon__khoa', 'lich_thi__ca_thi__ky_thi')
+            for key, field in (('ma_ky_thi', 'lich_thi__ca_thi__ky_thi_id'),
+                               ('hoc_ky', 'lich_thi__ca_thi__ky_thi__hoc_ky')):
+                if request.query_params.get(key):
+                    assignments = assignments.filter(**{field: request.query_params[key]})
         return build_report(assignments, request.query_params)
 
 
 class CanBoCoiThiAPI(RoleAPIView):
     required_roles = ('tkt',)
     def get(self, request):
+        panel = request.query_params.get('scope') == 'panel'
         if getattr(settings, 'FIREBASE_READS', False):
             assignments = FirestoreRepository(PhanCongCoiThi).list(filters={'trang_thai': 'HieuLuc'})
             if settings.FIREBASE_NATIVE_INVIGILATION:
                 from ..services.firestore_invigilation import overlay_confirmations
                 overlay_confirmations(assignments)
             lecturers = {r.get('_source_pk'): r for r in FirestoreRepository(GiangVien).list()}
-            users = {r.get('_source_pk'): r for r in FirestoreRepository(User).list()}
+            users = FirestoreRepository(User).get_many(r.get('user_id') for r in lecturers.values())
             schedules = {r.get('_source_pk'): r for r in FirestoreRepository(LichThi).list()}
-            shifts = {r.get('_source_pk'): r for r in FirestoreRepository(CaThi).list()}
-            rooms = {r.get('_source_pk'): r for r in FirestoreRepository(PhongThi).list()}
-            classes = {r.get('_source_pk'): r for r in FirestoreRepository(LopHocPhan).list()}
-            courses = {r.get('_source_pk'): r for r in FirestoreRepository(HocPhan).list()}
-            exams = {r.get('_source_pk'): r for r in FirestoreRepository(KyThi).list()}
+            from ..models import Khoa
+            assigned = {r.get('lich_thi_id') for r in assignments}
+            needed = [s for key, s in schedules.items()
+                      if key in assigned or s.get('trang_thai_bai_thi') == 'ChuaNhanBai']
+            shifts = FirestoreRepository(CaThi).get_many(s.get('ca_thi_id') for s in needed)
+            rooms = FirestoreRepository(PhongThi).get_many(schedules.get(k, {}).get('phong_thi_id') for k in assigned)
+            classes = FirestoreRepository(LopHocPhan).get_many(s.get('lop_hp_id') for s in needed)
+            courses = FirestoreRepository(HocPhan).get_many(c.get('hoc_phan_id') for c in classes.values())
+            exams = FirestoreRepository(KyThi).get_many(s.get('ky_thi_id') for s in shifts.values())
+            staff = [lecturers.get(k, {}) for k in {r.get('can_bo_id') for r in assignments}]
+            departments = FirestoreRepository(BoMon).get_many(g.get('bo_mon_id') for g in staff)
+            def faculty_id(g):
+                return departments.get(g.get('bo_mon_id'), {}).get('khoa_id') or g.get('khoa_id')
+            faculties = FirestoreRepository(Khoa).get_many(faculty_id(g) for g in staff)
             assignment_data = []
             shifts_data = []
             for row in assignments:
@@ -848,11 +888,13 @@ class CanBoCoiThiAPI(RoleAPIView):
                 exam = exams.get(shift.get('ky_thi_id'), {})
                 lop = classes.get(schedule.get('lop_hp_id'), {})
                 course = courses.get(lop.get('hoc_phan_id'), {})
-                assignment_data.append(dict(row, ma_phan_cong=row.get('_source_pk'), can_bo=row.get('can_bo_id'), lich_thi=row.get('lich_thi_id')))
+                if not panel:
+                    assignment_data.append(dict(row, ma_phan_cong=row.get('_source_pk'), can_bo=row.get('can_bo_id'), lich_thi=row.get('lich_thi_id')))
                 shifts_data.append({
                     'ma_ky_thi': exam.get('_source_pk'), 'nam_hoc': exam.get('nam_hoc'),
                     'hours': float(row.get('actual_hours') or 0), 'confirmed': row.get('is_confirmed'),
-                    'ma_gv': row.get('can_bo_id'), 'ho_ten': lecturer.get('ho_ten'), 'khoa': '',
+                    'ma_gv': row.get('can_bo_id'), 'ho_ten': lecturer.get('ho_ten'),
+                    'khoa': faculties.get(faculty_id(lecturer), {}).get('ten_khoa', ''),
                     'hoc_ky': exam.get('hoc_ky'), 'ky_thi': exam.get('ten_ky_thi'),
                     'ngay': shift.get('ngay_thi'), 'ca': shift.get('ten_ca'),
                     'phong': room.get('ten_phong'), 'vai_tro': row.get('vai_tro'),
@@ -867,12 +909,31 @@ class CanBoCoiThiAPI(RoleAPIView):
             exam_data = []
             for schedule in schedules.values():
                 if schedule.get('trang_thai_bai_thi') == 'ChuaNhanBai':
-                    exam_data.append({'ma_lich_thi': schedule.get('_source_pk'), 'so_luong_sv': schedule.get('so_luong_sv'), 'trang_thai_bai_thi': schedule.get('trang_thai_bai_thi')})
+                    shift = shifts.get(schedule.get('ca_thi_id'), {})
+                    if panel and (schedule.get('_source_pk') in assigned or
+                                  exams.get(shift.get('ky_thi_id'), {}).get('trang_thai') == 'DaKetThuc'):
+                        continue
+                    lop = classes.get(schedule.get('lop_hp_id'), {})
+                    exam_data.append({'ma_lich_thi': schedule.get('_source_pk'), 'so_luong_sv': schedule.get('so_luong_sv'),
+                                      'trang_thai_bai_thi': schedule.get('trang_thai_bai_thi'),
+                                      'ten_hoc_phan': courses.get(lop.get('hoc_phan_id'), {}).get('ten_hoc_phan', ''),
+                                      'ngay_thi': shift.get('ngay_thi')})
             return Response({'assignments': assignment_data, 'shifts': shifts_data, 'exams': exam_data, 'candidates': candidates})
         phan_cong_list = active_invigilators()
-        serializer = PhanCongCoiThiSerializer(phan_cong_list, many=True)
+        pending = LichThi.objects.filter(trang_thai_bai_thi='ChuaNhanBai')
+        if panel:
+            from django.db.models import F
+            assignments = []
+            pending = pending.exclude(ca_thi__ky_thi__trang_thai='DaKetThuc').exclude(
+                phan_cong_coi_thi__trang_thai='HieuLuc')
+            exams = list(pending.values('ma_lich_thi', ten_hoc_phan=F('lop_hp__hoc_phan__ten_hoc_phan'),
+                                        ngay_thi=F('ca_thi__ngay_thi')))
+        else:
+            phan_cong_list = phan_cong_list.select_related('lich_thi__tui_bai_thi')
+            assignments = PhanCongCoiThiSerializer(phan_cong_list, many=True).data
+            exams = LichThiSerializer(pending.select_related('lop_hp__hoc_phan', 'ca_thi', 'phong_thi', 'tui_bai_thi'), many=True).data
         return Response({
-            'assignments': serializer.data,
+            'assignments': assignments,
             'shifts': [{
                 'ma_ky_thi': pc.lich_thi.ky_thi_id, 'nam_hoc': pc.lich_thi.ky_thi.nam_hoc,
                 'hours': float(pc.actual_hours), 'confirmed': pc.is_confirmed, 'ma_gv': pc.can_bo_id, 'ho_ten': pc.can_bo.ho_ten,
@@ -883,23 +944,23 @@ class CanBoCoiThiAPI(RoleAPIView):
                 'mon': pc.lich_thi.lop_hp.hoc_phan.ten_hoc_phan if pc.lich_thi.lop_hp_id else '',
                 'start': pc.lich_thi.ca_thi.gio_bat_dau, 'end': pc.lich_thi.ca_thi.gio_ket_thuc,
             } for pc in phan_cong_list],
-            'exams': LichThiSerializer(LichThi.objects.filter(trang_thai_bai_thi='ChuaNhanBai').select_related('lop_hp__hoc_phan', 'ca_thi', 'phong_thi', 'tui_bai_thi'), many=True).data,
+            'exams': exams,
             'candidates': list(available_lecturers().values('ma_giang_vien', 'ho_ten')),
         })
 
-    @transaction.atomic
+    @planning_write
     def post(self, request):
-        lich = LichThi.objects.select_for_update().filter(
+        lich = LichThi.objects.select_for_update().select_related('ca_thi').filter(
             pk=request.data.get('lich_thi'), trang_thai_bai_thi='ChuaNhanBai'
-        ).first()
+        ).exclude(ca_thi__ky_thi__trang_thai='DaKetThuc').first()
         if not lich:
-            return Response({'error': 'Không tìm thấy lịch thi chưa bắt đầu để phân công.'}, status=status.HTTP_404_NOT_FOUND)
+            return Response({'error': 'Không tìm thấy lịch có thể phân công trong kỳ thi còn mở.'}, status=status.HTTP_404_NOT_FOUND)
         gv_codes = [request.data.get('can_bo_1'), request.data.get('can_bo_2')]
         if not all(isinstance(code, str) and code for code in gv_codes) or gv_codes[0] == gv_codes[1]:
             return Response({'error': 'Cần chọn hai giảng viên khác nhau.'}, status=status.HTTP_400_BAD_REQUEST)
         if PhanCongCoiThi.objects.filter(lich_thi=lich, trang_thai='HieuLuc').exists():
             return Response({'error': 'Lịch thi đã có phân công coi thi.'}, status=status.HTTP_409_CONFLICT)
-        teachers = list(available_lecturers().select_for_update().filter(ma_giang_vien__in=gv_codes))
+        teachers = list(available_lecturers().select_for_update().filter(ma_giang_vien__in=gv_codes).order_by('pk'))
         by_code = {teacher.ma_giang_vien: teacher for teacher in teachers}
         if len(by_code) != 2:
             return Response({'error': 'Có giảng viên không tồn tại hoặc chưa có tài khoản đang hoạt động.'}, status=status.HTTP_400_BAD_REQUEST)

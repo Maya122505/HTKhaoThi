@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+from collections import defaultdict, namedtuple
+from types import SimpleNamespace
 from decimal import Decimal, InvalidOperation
 
 from django.utils import timezone
@@ -10,6 +12,7 @@ from ..models import (
     AuditLog,
     CauHinhDiemHocPhan,
     ComponentSheet,
+    ComponentUnlock,
     DiemThanhPhan,
     EligibilityPolicy,
     EligibilityReview,
@@ -383,6 +386,42 @@ def decisions_firestore(class_rows):
     return result
 
 
+def _review_books(courses):
+    """Batch the same inputs used by evaluate(), preserving roster fingerprint order."""
+    if not courses:
+        return {}
+    columns_by_subject = defaultdict(dict)
+    for column in CauHinhDiemHocPhan.objects.filter(
+        hoc_phan_id__in={c.hoc_phan_id for c in courses}, loai_diem="ThanhPhan"
+    ).order_by("pk"):
+        columns_by_subject[column.hoc_phan_id][str(column.pk)] = column
+    ids = [c.pk for c in courses]
+    sheets = {s.course_id: s for s in ComponentSheet.objects.filter(course_id__in=ids)}
+    pending = set(ComponentUnlock.objects.filter(
+        sheet__course_id__in=ids, status="PENDING"
+    ).values_list("sheet__course_id", flat=True))
+    books = {
+        c.pk: SimpleNamespace(
+            columns=columns_by_subject[c.hoc_phan_id], enrollments=[], marks=[],
+            sheet=sheets.get(c.pk) or ComponentSheet(course=c), pending=c.pk in pending,
+        ) for c in courses
+    }
+    # Keep the same evaluate() contract without constructing two ORM objects per enrollment.
+    Student = namedtuple("Student", "pk ho_ten ma_quy_che_dao_tao")
+    Enrollment = namedtuple("Enrollment", "sinh_vien is_eligible")
+    roster = LopHocPhanSinhVien.objects.filter(lop_hp_id__in=ids).order_by(
+        "lop_hp_id", "sinh_vien_id"
+    ).values_list("lop_hp_id", "is_eligible", "sinh_vien_id",
+                  "sinh_vien__ho_ten", "sinh_vien__ma_quy_che_dao_tao")
+    for course_id, eligible, sid, name, regulation in roster.iterator():
+        books[course_id].enrollments.append(Enrollment(Student(sid, name, regulation), eligible))
+    for mark in DiemThanhPhan.objects.filter(lop_hp_id__in=ids).values_list(
+        "lop_hp_id", "sinh_vien_id", "cau_hinh_id", "diem", named=True
+    ).iterator():
+        books[mark.lop_hp_id].marks.append(mark)
+    return books
+
+
 def decisions(course_ids):
     policies = {}
     for p in EligibilityPolicy.objects.all():
@@ -392,9 +431,11 @@ def decisions(course_ids):
         latest.setdefault(r.course_id, r)
     if not policies and not latest:
         return {}
+    courses = list(LopHocPhan.objects.filter(pk__in=course_ids))
+    books = _review_books([c for c in courses if c.pk in latest and latest[c.pk].status == "APPROVED"])
     result = {}
-    for c in LopHocPhan.objects.filter(pk__in=course_ids):
+    for c in courses:
         if scope(c) in policies or c.pk in latest:
-            ids, _, block = resolution(c, policies.get(scope(c)), latest.get(c.pk))
+            ids, _, block = resolution(c, policies.get(scope(c)), latest.get(c.pk), book=books.get(c.pk))
             result[c.pk] = (ids, block)
     return result

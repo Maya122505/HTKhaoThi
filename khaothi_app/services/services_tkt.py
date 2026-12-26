@@ -548,19 +548,23 @@ def reconciliation_problem(bag, codes):
         return 'Thiếu mã phách hoặc số mã không khớp số bài.'
     if any(getattr(getattr(m, 'doi_soat', None), 'trang_thai', '') == 'Lech' for m in codes):
         return 'Còn mã phách lệch điểm. Cần kiểm tra hồ sơ đối soát.'
-    if any(not hasattr(m, 'doi_soat') or m.doi_soat.trang_thai not in ('DaDoiSoat', 'DaPhucKhao')
+    if any(getattr(m, 'doi_soat', None) is None or m.doi_soat.trang_thai not in ('DaDoiSoat', 'DaPhucKhao')
            or m.doi_soat.diem_cuoi_cung is None for m in codes):
         return 'Thiếu kết quả đối soát cuối cùng. Cần kiểm tra hồ sơ gốc.'
     return ''
 
 
-def score_stage(bag, restored):
+def score_stage(bag, restored, *, codes=None, all_final=None):
     # DaKhoa is also used before grading. Identity restoration disambiguates it.
     if bag.trang_thai == 'DaTraVeTKT':
         # Older DVCM receipts overwrote the score stage. Require actual final results.
-        codes = list(bag.danh_sach_phach.all())
-        if codes and all(hasattr(m, 'doi_soat') and m.doi_soat.trang_thai in ('DaDoiSoat', 'DaPhucKhao')
-                         and m.doi_soat.diem_cuoi_cung is not None for m in codes):
+        if all_final is None:
+            if codes is None:
+                codes = list(bag.danh_sach_phach.all())
+            all_final = bool(codes) and all(getattr(m, 'doi_soat', None) is not None
+                                          and m.doi_soat.trang_thai in ('DaDoiSoat', 'DaPhucKhao')
+                                          and m.doi_soat.diem_cuoi_cung is not None for m in codes)
+        if all_final:
             if bag.ngay_duyet_diem:
                 return 'DaDuyetBangDiem'
             return 'KhoaDaPheDuyet' if bag.ngay_duyet_khoa else 'DaDoiChieu'

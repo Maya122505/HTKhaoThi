@@ -22,24 +22,15 @@
     // Temp storage for scoring
     let tempScoring = Object.create(null);
 
-    window.onload = async function() {
-        initIcons();
-        await loadStateFromServer();
-        // A late response must not close an open handover menu.
-        if (document.querySelector('.dropdown-menu:not(.hidden-view)')) {
-            if (activeViewId === 'view-home') renderLich();
-            return;
-        }
-        if (activeViewId === 'view-diem-thanh-phan') return;
-        const savedViewId = sessionStorage.getItem('gv_activeViewId');
-        navigate(savedViewId || 'view-home');
-    };
+    {% include 'khaothi_app/_shared/_lazy_navigation.html' with portal='gv' %}
 
     function initIcons() { window.lucide?.createIcons(); }
 
-    async function loadStateFromServer() {
+    async function loadStateFromServer(overview = false) {
+        const requestId = ++stateRequest;
         try {
-            const data = await portalData('/api/get_state/');
+            const data = await (overview ? takeOverview() : portalData('/api/get_state/', {cache:'no-store'}));
+            if (requestId !== stateRequest) return false;
 
             currentGvCode = data.currentGvCode || '';
             const selectedCode = document.getElementById('selected-gv-code');
@@ -56,9 +47,14 @@
             canBoCoiThiData = data.canBoCoiThiData;
             phucKhaoData = data.phucKhaoData;
             actorUsersData = data.actorUsers || [];
-            isStateLoaded = true;
+            detailsLoaded = !overview;
+            isStateLoaded = overviewLoaded = true;
+            return true;
         } catch(e) {
+            if (requestId !== stateRequest) return false;
+            isStateLoaded = overviewLoaded = detailsLoaded = false;
             showGlobalToast('Không tải được dữ liệu', e.message, 'error');
+            return false;
         }
     }
 
@@ -76,7 +72,7 @@ function switchLecturer(val) {
         }
     }
 
-    function navigate(viewId) {
+    function showPortalView(viewId) {
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden-view'));
         const targetView = document.getElementById(viewId);
         if(targetView) targetView.classList.remove('hidden-view');
@@ -86,7 +82,7 @@ function switchLecturer(val) {
             btn.classList.remove('bg-[#801418]', 'border-[#005691]', 'font-bold');
             btn.classList.add('border-transparent');
         });
-        closeAllDropdowns();
+        if (navigationId > 1 || !document.querySelector('.dropdown-menu:not(.hidden-view)')) closeAllDropdowns();
 
         activeViewId = viewId;
         let activeBtnId = 'nav-btn-home';
@@ -719,7 +715,7 @@ function switchLecturer(val) {
             return;
         }
 
-        cb.history.forEach((h, idx) => {
+        tbody.innerHTML = cb.history.map((h, idx) => {
             let badge = h.confirmed ?
                 `<span class="bg-green-100 text-green-800 px-2 py-0.5 rounded text-[10px] font-bold">✓ Đã xác nhận</span>` :
                 `<span class="bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded text-[10px] font-bold">Chờ xác nhận</span>`;
@@ -728,19 +724,19 @@ function switchLecturer(val) {
                 `<span class="text-gray-400 italic text-[10px]">Đã xác nhận</span>` :
                 `<button onclick="confirmLichExecute(${idx})" class="bg-[#9e1c22] hover:bg-red-800 text-white font-bold px-3 py-1 rounded text-[10px] shadow transition-colors">XÁC NHẬN</button>`;
 
-            tbody.innerHTML += `
+            return `
                 <tr class="hover:bg-gray-50 transition-colors text-xs">
                     <td class="px-6 py-4 font-mono font-semibold text-gray-700">${h.date}</td>
-                    <td class="px-6 py-4 text-gray-700">${h.shift}</td>
-                    <td class="px-6 py-4 font-bold text-red-900">${h.room}</td>
-                    <td class="px-6 py-4 font-semibold text-gray-800">${h.subject}</td>
+                    <td class="px-6 py-4 text-gray-700">${escapeHtml(h.shift)}</td>
+                    <td class="px-6 py-4 font-bold text-red-900">${escapeHtml(h.room)}</td>
+                    <td class="px-6 py-4 font-semibold text-gray-800">${escapeHtml(h.subject)}</td>
                     <td class="px-6 py-4 text-center font-medium">${h.hours} giờ</td>
-                    <td class="px-6 py-4 text-gray-600">${h.role}</td>
+                    <td class="px-6 py-4 text-gray-600">${escapeHtml(h.role)}</td>
                     <td class="px-6 py-4 text-center">${badge}</td>
                     <td class="px-6 py-4 text-right">${btn}</td>
                 </tr>
             `;
-        });
+        }).join('');
     }
 
     async function confirmLichExecute(idx) {

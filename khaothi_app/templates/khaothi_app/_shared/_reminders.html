@@ -15,13 +15,15 @@
     const admin='{{ request.user.role }}'==='cvht', url='/api/nhac-han/';
     const time=t=>new Date(t).toLocaleString('vi-VN'), esc=v=>escapeHtml(String(v??''));
     const labels={read:'Đã xem',later:'Hẹn lại',reset:'Nhắc lại',pause:'Tạm dừng chung',resume:'Bật lại chung'};
-    let seq=0, previous=new Set();
+    let seq=0, previous=new Set(), loading=false, lastLoaded=null;
     const btn=action=>'<button type="button" class="border rounded bg-white px-3 py-2 font-semibold" data-action="'+action+'">'+labels[action]+'</button>';
     async function load(){
         const ticket=++seq;
+        loading=true;
         try{
             const data=await portalData(url,{cache:'no-store'});
             if(ticket!==seq)return;
+            lastLoaded=performance.now();
             el('error').textContent='';
             el('help').textContent='Mốc theo vai trò · Nhắc trước '+data.hours+' giờ. Hẹn lại chỉ áp dụng cho bạn và giữ nguyên hạn nghiệp vụ.'+(admin?' Tạm dừng chung tác động tới mọi người nhận của mốc này.':'');
             const active=data.items.filter(r=>!r.paused&&r.state==='unread');
@@ -59,13 +61,17 @@
                 el('list').append(card);
             }
         }catch(e){if(ticket===seq){el('error').textContent=e.message;opener.textContent='Thông báo · Tải lại'}}
+        finally{if(ticket===seq)loading=false}
     }
-    opener.onclick=()=>{dialog.showModal();load()};
+    opener.onclick=()=>{dialog.showModal();if(!loading)load()};
     el('close').onclick=()=>dialog.close();
     el('reload').onclick=load;
-    const refresh=()=>{if(!dialog.open&&!document.hidden)load()};
+    const refresh=()=>{
+        if(!dialog.open&&!document.hidden&&!loading&&
+            (lastLoaded===null||performance.now()-lastLoaded>=10000))load();
+    };
     document.addEventListener('visibilitychange',refresh);
     setInterval(refresh,60000);
-    load();
+    refresh();
 })();
 </script>

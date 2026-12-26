@@ -139,7 +139,10 @@ def receive_papers(schedule, bag, actor):
 def project(event):
     with transaction.atomic():
         with connection.cursor() as cursor:
-            cursor.execute('INSERT OR IGNORE INTO khaothi_native_attendance_receipt(event_id) VALUES (%s)', [event['event_id']])
+            if connection.vendor == 'sqlite':
+                cursor.execute('INSERT OR IGNORE INTO khaothi_native_attendance_receipt(event_id) VALUES (%s)', [event['event_id']])
+            else:
+                cursor.execute('INSERT INTO khaothi_native_attendance_receipt(event_id) VALUES (%s) ON CONFLICT (event_id) DO NOTHING', [event['event_id']])
             created = cursor.rowcount == 1
         if created:
             if event.get('use_reconciliation') or event['kind'] in ('score_reconcile', 'score_review', 'score_restore', 'score_approval', 'score_publication', 'appeal_intake', 'appeal_withdraw', 'appeal_assignment', 'appeal_grading', 'appeal_approval', 'appeal_publication'):

@@ -17,6 +17,11 @@ _application = get_wsgi_application()
 
 
 def application(environ, start_response):
-    from khaothi_app.services.exam_backup import start_worker
-    start_worker()
+    if not os.environ.get('VERCEL'):
+        from khaothi_app.services.exam_backup import start_worker
+        start_worker()
     return _application(environ, start_response)
+
+
+# Vercel Python runtime looks for a module-level ``app`` WSGI callable.
+app = application

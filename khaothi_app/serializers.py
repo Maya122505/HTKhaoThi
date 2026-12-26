@@ -12,7 +12,15 @@ class UserSerializer(serializers.ModelSerializer):
         fields = ['id', 'username', 'full_name', 'role']
 
 class KyThiSerializer(serializers.ModelSerializer):
-    ca_thi_count = serializers.IntegerField(source='ca_thi.count',read_only=True)
+    ca_thi_count = serializers.SerializerMethodField()
+
+    def get_ca_thi_count(self, obj):
+        return obj.shift_count if hasattr(obj, 'shift_count') else obj.ca_thi.count()
+
+    @classmethod
+    def listing(cls):
+        from django.db.models import Count
+        return cls(KyThi.objects.annotate(shift_count=Count('ca_thi')), many=True).data
     class Meta:
         model = KyThi
         fields = '__all__'

@@ -43,8 +43,8 @@
     
     <!-- Profile Modal (Shared for all actors) -->
     {% if request.user.is_authenticated %}
-    <div id="profile-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
-        <div class="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden transform scale-95 transition-transform duration-300">
+    <div id="profile-modal" class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden ">
             <!-- Header -->
             <div class="bg-gradient-to-r from-red-800 to-amber-700 px-6 py-4 flex justify-between items-center text-white">
                 <h3 class="text-lg font-bold flex items-center gap-2">
@@ -125,21 +125,13 @@
         function showProfileModal() {
             const modal = document.getElementById('profile-modal');
             modal.classList.remove('hidden');
-            setTimeout(() => {
-                modal.classList.remove('opacity-0');
-                modal.querySelector('.transform').classList.remove('scale-95');
-            }, 10);
             if (typeof lucide !== 'undefined') {
                 lucide.createIcons();
             }
         }
         function hideProfileModal() {
             const modal = document.getElementById('profile-modal');
-            modal.classList.add('opacity-0');
-            modal.querySelector('.transform').classList.add('scale-95');
-            setTimeout(() => {
-                modal.classList.add('hidden');
-            }, 300);
+            modal.classList.add('hidden');
         }
     </script>
     
