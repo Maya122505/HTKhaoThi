@@ -3,7 +3,7 @@
 {% block content %}
 {% include 'khaothi_app/_shared/_header.html' with actor_info=card %}
 <nav class="bg-[#9e1c22] text-white px-8 py-3 text-sm"><a href="/{{ request.user.role }}/">← Về trang làm việc</a></nav>
-<main class="w-full max-w-6xl mx-auto p-6 text-sm space-y-5">
+<main class="w-full max-w-[1500px] mx-auto p-6 text-sm space-y-5">
 <div class="flex items-center gap-3 flex-wrap justify-between">
 <h1 class="text-xl font-bold text-blue-900">Quản lý đề thi{% if request.user.role == 'tkt' %} và in sao{% endif %}</h1>
 <button type="button" onclick="refreshPapers()" class="border rounded bg-white px-4 py-2 font-semibold">Tải lại</button>
