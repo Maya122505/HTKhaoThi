@@ -1,22 +1,42 @@
-<nav class="bg-[#9e1c22] text-white px-8 flex relative z-50 shadow-md">
-    <button id="nav-btn-home" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-home')">
+<nav class="bg-[#9e1c22] text-white px-8 flex flex-wrap relative z-50 shadow-md">
+    <button id="nav-btn-home" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800 whitespace-nowrap" onclick="navigate('view-home')">
         Trang chủ
     </button>
-    <button id="nav-btn-ky-thi" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-ky-thi')">
-        Quản lý Kỳ thi & Ca thi
-    </button>
-    <button id="nav-btn-danh-sach-lich" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-danh-sach-lich')">
-        Danh sách & Lịch thi
-    </button>
-    <button id="nav-btn-nhap-diem" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-nhap-diem')">
-        Đối soát Nhập điểm lần 2
-    </button>
-    <button id="nav-btn-phuc-khao" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800" onclick="navigate('view-phuc-khao')">
-        Quản lý đơn phúc khảo
-    </button>
     <div class="relative group">
-        <button id="nav-btn-giao-nhan" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent flex items-center gap-2 transition-colors hover:bg-red-800" onclick="toggleDropdown('dropdown-giao-nhan', event)">
-            Quản lý Giao nhận <i data-lucide="chevron-down" class="w-4 h-4" id="icon-giao-nhan"></i>
+        <button id="nav-btn-to-chuc-thi" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent flex items-center gap-2 transition-colors hover:bg-red-800 whitespace-nowrap" onclick="toggleDropdown('dropdown-to-chuc-thi', event)">
+            Tổ chức thi <i data-lucide="chevron-down" class="w-4 h-4" id="icon-to-chuc-thi"></i>
+        </button>
+        <div id="dropdown-to-chuc-thi" class="dropdown-menu hidden-view absolute top-full left-0 bg-white border border-gray-200 shadow-xl min-w-[250px] flex-col text-gray-800 rounded-b-md overflow-hidden animate-fade-in-down">
+            <button id="nav-btn-ky-thi" class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigate('view-ky-thi')">
+                <i data-lucide="award" class="w-4 h-4 text-red-600"></i> Quản lý Kỳ thi & Ca thi
+            </button>
+            <button id="nav-btn-danh-sach-lich" class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigate('view-danh-sach-lich')">
+                <i data-lucide="calendar-days" class="w-4 h-4 text-blue-600"></i> Danh sách & Lịch thi
+            </button>
+            <a class="text-left px-5 py-3 text-sm hover:bg-gray-50 flex items-center gap-3 transition-colors font-semibold text-gray-700" href="/tkt/de-thi/">
+                <i data-lucide="file-text" class="w-4 h-4 text-amber-600"></i> Đề thi và in sao
+            </a>
+        </div>
+    </div>
+    <div class="relative group">
+        <button id="nav-btn-gio-coi" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent flex items-center gap-2 transition-colors hover:bg-red-800 whitespace-nowrap" onclick="toggleDropdown('dropdown-gio-coi', event)">
+            Coi thi <i data-lucide="chevron-down" class="w-4 h-4" id="icon-gio-coi"></i>
+        </button>
+        <div id="dropdown-gio-coi" class="dropdown-menu hidden-view absolute top-full left-0 bg-white border border-gray-200 shadow-xl min-w-[250px] flex-col text-gray-800 rounded-b-md overflow-hidden animate-fade-in-down">
+            <button class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigateGioCoi('phan-cong')">
+                <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i> Phân công coi thi
+            </button>
+            <button class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigateGioCoi('tong-hop')">
+                <i data-lucide="clock" class="w-4 h-4 text-indigo-600"></i> Tổng hợp Giờ coi thi
+            </button>
+            <a id="tkt-proctor-link" class="text-left px-5 py-3 text-sm hover:bg-gray-50 flex items-center gap-3 transition-colors font-semibold text-gray-700" href="{% url 'tkcoithi:dashboard' %}">
+                <i data-lucide="clipboard-check" class="w-4 h-4 text-emerald-600"></i> Coi thi và điểm danh
+            </a>
+        </div>
+    </div>
+    <div class="relative group">
+        <button id="nav-btn-giao-nhan" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent flex items-center gap-2 transition-colors hover:bg-red-800 whitespace-nowrap" onclick="toggleDropdown('dropdown-giao-nhan', event)">
+            Giao nhận <i data-lucide="chevron-down" class="w-4 h-4" id="icon-giao-nhan"></i>
         </button>
         <div id="dropdown-giao-nhan" class="dropdown-menu hidden-view absolute top-full left-0 bg-white border border-gray-200 shadow-xl min-w-[250px] flex-col text-gray-800 rounded-b-md overflow-hidden animate-fade-in-down">
             <button class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigateGiaoNhan('nhan')">
@@ -27,19 +47,10 @@
             </button>
         </div>
     </div>
-    <div class="relative group">
-        <button id="nav-btn-gio-coi" class="nav-btn px-6 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent flex items-center gap-2 transition-colors hover:bg-red-800" onclick="toggleDropdown('dropdown-gio-coi', event)">
-            Quản lý Cán bộ coi thi <i data-lucide="chevron-down" class="w-4 h-4" id="icon-gio-coi"></i>
-        </button>
-        <div id="dropdown-gio-coi" class="dropdown-menu hidden-view absolute top-full left-0 bg-white border border-gray-200 shadow-xl min-w-[250px] flex-col text-gray-800 rounded-b-md overflow-hidden animate-fade-in-down">
-            <button class="text-left px-5 py-3 text-sm hover:bg-gray-50 border-b border-gray-100 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigateGioCoi('phan-cong')">
-                <i data-lucide="calendar" class="w-4 h-4 text-blue-600"></i> Phân công coi thi
-            </button>
-            <button class="text-left px-5 py-3 text-sm hover:bg-gray-50 flex items-center gap-3 transition-colors font-semibold text-gray-700" onclick="navigateGioCoi('tong-hop')">
-                <i data-lucide="clock" class="w-4 h-4 text-indigo-600"></i> Tổng hợp Giờ coi thi
-            </button>
-        </div>
-    </div>
-<a class="px-4 py-3 text-sm font-semibold hover:bg-red-800" href="/tkt/de-thi/">Đề thi và in sao</a>
-    <a id="tkt-proctor-link" class="nav-btn px-4 py-3 text-sm font-semibold hover:bg-red-800" href="{% url 'tkcoithi:dashboard' %}">Coi thi và điểm danh</a>
+    <button id="nav-btn-nhap-diem" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800 whitespace-nowrap" onclick="navigate('view-nhap-diem')">
+        Đối soát điểm
+    </button>
+    <button id="nav-btn-phuc-khao" class="nav-btn px-5 py-3 text-sm font-semibold border-r border-red-800 border-b-4 border-transparent transition-colors hover:bg-red-800 whitespace-nowrap" onclick="navigate('view-phuc-khao')">
+        Phúc khảo
+    </button>
 </nav>

@@ -95,8 +95,7 @@
 
         activeViewId = viewId;
         let activeBtnId = 'nav-btn-home';
-        if (viewId === 'view-ky-thi') activeBtnId = 'nav-btn-ky-thi';
-        else if (viewId === 'view-danh-sach-lich') activeBtnId = 'nav-btn-danh-sach-lich';
+        if (viewId === 'view-ky-thi' || viewId === 'view-danh-sach-lich') activeBtnId = 'nav-btn-to-chuc-thi';
         else if (viewId === 'view-nhap-diem') activeBtnId = 'nav-btn-nhap-diem';
         else if (viewId === 'view-phuc-khao') activeBtnId = 'nav-btn-phuc-khao';
         else if (viewId.includes('giao-nhan') || viewId.includes('nhan-bai') || viewId.includes('ban-giao-bai')) activeBtnId = 'nav-btn-giao-nhan';
