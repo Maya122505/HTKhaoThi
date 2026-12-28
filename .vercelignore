@@ -1,0 +1,4 @@
+specifications/
+README.md
+.env.example
+firestore.catalog.indexes.json

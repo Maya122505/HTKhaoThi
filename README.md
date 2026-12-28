@@ -3,6 +3,7 @@
 Hệ thống quản lý toàn trình nghiệp vụ khảo thí cho một học kỳ — từ quản lý danh mục, cấu hình đánh giá, nhập điểm thành phần, xét điều kiện dự thi, lập kỳ/ca/lịch thi, phân công coi thi, điểm danh & ghi nhận sự cố, giao nhận bài thi, làm phách, chấm thi 2 vòng, đối soát & hồi phách, phúc khảo, phê duyệt đến đóng kỳ thi và hoàn tất học kỳ.
 
 - **Bản chạy thử trực tuyến (Demo Production)**: https://khao-thi-vnuk.vercel.app
+- **Tài liệu đặc tả hệ thống**: [specifications/Tailieu.docx](specifications/Tailieu.docx)
 - **Công nghệ**: Django 6 · Django REST Framework · Tailwind CSS · Cloud Firestore (Firestore-first) · PostgreSQL (Neon) / SQLite
 
 ---
